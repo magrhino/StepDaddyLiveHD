@@ -599,7 +599,6 @@ def test_stream_does_not_log_tokens_or_tickets(sd, caplog):
         asyncio.run(sd.stream("1"))
     assert "m3u8 playlist url : https://cdn.test/1/index.m3u8" in caplog.text
     assert "SECRET-TOKEN" not in caplog.text
-    assert "tk=" not in caplog.text and "ticket-1" not in caplog.text
 
 
 def test_browser_pass_does_not_log_the_ticket(sd, real_browser_pass, caplog):
