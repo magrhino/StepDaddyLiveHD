@@ -2,9 +2,7 @@ import base64
 import binascii
 import hashlib
 import hmac
-import json
 import os
-import re
 import struct
 from urllib.parse import urlparse
 
@@ -68,44 +66,6 @@ def urlsafe_base64_decode(base64_string: str) -> str:
     decoded_bytes = base64.urlsafe_b64decode(base64_bytes)
     return decoded_bytes.decode("utf-8")
 
-
-def extract_and_decode_var(var_name: str, response: str) -> str:
-    pattern = rf'var\s+{re.escape(var_name)}\s*=\s*atob\("([^"]+)"\);'
-    matches = re.findall(pattern, response)
-    if not matches:
-        raise ValueError(f"Variable '{var_name}' not found in response")
-    b64 = matches[-1]
-    return base64.b64decode(b64).decode("utf-8")
-
-
-def decode_bundle(response_text: str) -> dict:
-    candidates = set()
-    candidates.update(re.findall(r'JSON\.parse\s*\(\s*atob\s*\(\s*["\']([^"\']{40,})["\']\s*\)\s*\)', response_text))
-    candidates.update(re.findall(r'atob\s*\(\s*["\'](eyJ[A-Za-z0-9+/=]{40,})["\']\s*\)', response_text))
-    candidates.update(re.findall(r'(?:const|let|var)\s+[A-Za-z_$][\w$]*\s*=\s*["\'](eyJ[A-Za-z0-9+/=]{40,})["\']', response_text))
-    candidates.update(re.findall(r'["\'](eyJ[A-Za-z0-9+/=]{40,})["\']', response_text))
-    candidates.update(re.findall(r'["\']([A-Za-z0-9+/=]{80,})["\']', response_text))
-
-    for candidate in candidates:
-        try:
-            decoded_candidate = base64.b64decode(candidate).decode("utf-8")
-            data = json.loads(decoded_candidate)
-            if not all(key in data for key in ['b_ts', 'b_sig', 'b_rnd', 'b_host']):
-                continue
-            decoded = {}
-            for k, v in data.items():
-                if isinstance(v, str):
-                    try:
-                        pad = '=' * (-len(v) % 4)
-                        decoded[k] = base64.b64decode(v + pad).decode("utf-8")
-                    except Exception:
-                        decoded[k] = v
-                else:
-                    decoded[k] = v
-            return decoded
-        except Exception:
-            continue
-    return {}
 
 def b64url_bytes(s: str) -> bytes:
     s = s.replace("-", "+").replace("_", "/")

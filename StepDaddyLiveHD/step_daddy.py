@@ -16,11 +16,12 @@ from rxconfig import config
 from .events import Event, channel_tvg_id, legacy_schedule, parse_schedule
 from .utils import custom_aes_decrypt, decrypt, decrypt_url, encrypt, urlsafe_base64
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
-)
 logger = logging.getLogger(__name__)
+
+
+def _without_query(url: str) -> str:
+    """url without its query string, which carries live tokens and tickets."""
+    return urlparse(url)._replace(query="", fragment="").geturl()
 
 
 class Channel(BaseModel):
@@ -357,7 +358,7 @@ class StepDaddy:
     async def key(self, url: str, host: str):
         url = decrypt_url(url)
         host = decrypt(host)
-        logger.info(f"Content_Key_Url: {url}")
+        logger.info(f"Content_Key_Url: {_without_query(url)}")
         key_headers = self._headers(referer=f"{host}")
 
         # Skip while DLHD is blocking us, but don't start a block from a key
@@ -476,7 +477,7 @@ class StepDaddy:
             if found.done() and not found.cancelled():
                 found.exception()  # retrieved, so asyncio doesn't warn about it
             await self._close_browser(pw, browser)
-        logger.info(f"playlist_token_url: {token_url}")
+        logger.info(f"playlist_token_url: {_without_query(token_url)}")
         return token_url
 
     async def _close_browser(self, pw, browser):
@@ -515,7 +516,7 @@ class StepDaddy:
         # logger.info(f"aes_key: {aes_key}")
         m3u8_playlist_src = cache["m3u8_playlist_src"]
         m3u8_playlist_url = f"{m3u8_playlist_src}?t={token}&_={current_ts}"
-        logger.info(f"m3u8 playlist url : {m3u8_playlist_url}")
+        logger.info(f"m3u8 playlist url : {_without_query(m3u8_playlist_url)}")
         expiry = current_ts + int(ttl*0.5)
 
         cache["m3u8_playlist_url"] = m3u8_playlist_url

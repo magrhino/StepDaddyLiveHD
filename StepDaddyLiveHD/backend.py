@@ -29,7 +29,6 @@ logger = logging.getLogger(__name__)
 
 fastapi_app = FastAPI()
 step_daddy = StepDaddy()
-logger = logging.getLogger(__name__)
 event_settings = EventSettings.from_env()
 slot_planner = SlotPlanner(event_settings)
 # Room for every event slot plus some direct /stream viewers, so a full set of
