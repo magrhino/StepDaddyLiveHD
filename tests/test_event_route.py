@@ -141,9 +141,8 @@ def test_failed_channel_goes_to_the_back(env):
     env.failing.update({"11"})
     env.failing.discard("10")
     env.calls.clear()
-    r = env.client.get(
-        "/event/1.m3u8"
-    )  # 11 (last working) fails; 12 before recently failed 10
+    # 11 (last working) fails; 12 before recently failed 10
+    r = env.client.get("/event/1.m3u8")
     assert env.calls == ["11", "12"] and "http://x/12/100.ts" in r.text
 
 
@@ -151,9 +150,8 @@ def test_dlhd_block_stops_fallback_with_503(env):
     env.blocked.add("10")
     r = env.client.get("/event/1.m3u8")
     assert r.status_code == 503 and r.headers["retry-after"] == "120"
-    assert env.calls == [
-        "10"
-    ]  # the other channels share the block, so they aren't tried
+    # the other channels share the block, so they aren't tried
+    assert env.calls == ["10"]
     env.blocked.clear()
     env.calls.clear()
     env.client.get("/event/1.m3u8")

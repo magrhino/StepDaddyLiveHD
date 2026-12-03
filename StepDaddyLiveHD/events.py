@@ -292,12 +292,10 @@ class EventSettings:
     )
     duration: timedelta = timedelta(hours=3)  # DLHD gives no end times
     lead: timedelta = timedelta(minutes=15)  # slot goes live this long before kickoff
-    hold: timedelta = timedelta(
-        minutes=2
-    )  # a slot fetched this recently counts as watched
-    max_overtime: timedelta = timedelta(
-        hours=2
-    )  # how long a watched event may outrun its end
+    # a slot fetched this recently counts as watched
+    hold: timedelta = timedelta(minutes=2)
+    # how long a watched event may outrun its end
+    max_overtime: timedelta = timedelta(hours=2)
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] = os.environ) -> EventSettings:

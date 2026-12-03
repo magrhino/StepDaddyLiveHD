@@ -270,9 +270,8 @@ def test_ticket_from_an_abandoned_request_is_kept(sd):
 
     async def give_up_then_retry():
         with pytest.raises(TimeoutError):
-            await asyncio.wait_for(
-                sd.stream("1"), 0.05
-            )  # e.g. an event slot's deadline
+            # e.g. an event slot's deadline
+            await asyncio.wait_for(sd.stream("1"), 0.05)
         await asyncio.sleep(0.2)  # the browser pass finishes anyway
         return await sd.stream("1")
 
@@ -452,9 +451,8 @@ def test_no_ticket_fails_with_its_cause(sd):
     with pytest.raises(Exception, match="scrape failed: No ticketed token request"):
         asyncio.run(sd.stream("1"))
     assert "1" not in sd._cache
-    assert asyncio.run(sd.stream("2")).startswith(
-        "#EXTM3U"
-    )  # other channels unaffected
+    # other channels unaffected
+    assert asyncio.run(sd.stream("2")).startswith("#EXTM3U")
 
 
 # --- DLHD IP block (403/429 with Retry-After)

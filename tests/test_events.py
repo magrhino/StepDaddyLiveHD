@@ -45,12 +45,13 @@ def ev(title, start, channels=("10",), category="NBA"):
 
 def test_parse_main_schedule_only():
     events = parse_schedule(FIXTURE)
+    # the stale "Extra Schedule Backup" event is not included
     assert [e.title for e in events] == [
         "GNCC Buckwheat 100",
         "Duke & Friends vs UNC",
         "🥊 Boxing : Fight live on Friday, December 11, 2026",
         "🏀 NBA : San Antonio Spurs 🇺🇸 vs Portland Trail Blazers 🇺🇸",
-    ]  # the stale "Extra Schedule Backup" event is not included
+    ]
 
 
 def test_parse_fields():
@@ -112,10 +113,8 @@ def test_parse_rolls_after_midnight_events_to_next_day():
                 ("01:00", "Spurs vs Pelicans", "6"),
                 ("03:00", "Kings", "7"),
             ],
-            "Handball 🤾": [
-                ("19:15", "A", "8"),
-                ("19:00", "B", "9"),
-            ],  # out of order, same day
+            # out of order, same day
+            "Handball 🤾": [("19:15", "A", "8"), ("19:00", "B", "9")],
         }
     )
     starts = {e.title: e.start for e in parse_schedule(page)}
@@ -137,10 +136,8 @@ def test_parse_rolls_after_midnight_events_to_next_day():
 def test_rollover_edges():
     page = _one_day_page(
         {
-            "Exactly six hours": [
-                ("20:00", "a", "1"),
-                ("14:00", "b", "2"),
-            ],  # not more than 6h: same day
+            # not more than 6h: same day
+            "Exactly six hours": [("20:00", "a", "1"), ("14:00", "b", "2")],
             "Late start": [("23:30", "c", "3"), ("00:00", "d", "4")],
             "Two rollovers": [
                 ("22:00", "e", "5"),
@@ -168,14 +165,14 @@ def test_night_only_category_moves_to_the_coming_night():
                     ("01:00", "Raptors vs Spurs", "11"),
                     ("03:30", "Late", "2"),
                 ],
-                "Women's College Basketball 🏀": [
-                    ("16:00", "Day game", "3")
-                ],  # daytime: never moved
+                # daytime: never moved
+                "Women's College Basketball 🏀": [("16:00", "Day game", "3")],
+                # anchored by its own rollover
                 "ECHL Ice Hockey 🏒": [
                     ("03:30", "Carryover", "4"),
                     ("23:30", "Evening", "5"),
                     ("00:00", "Night", "6"),
-                ],  # anchored by its own rollover
+                ],
             },
         )
     )
@@ -343,11 +340,8 @@ def test_lowest_free_slot_and_overflow():
     )
     p.set_events([d, c, b, a], at(8, 12))
     got = {x.event.title: x.slot for x in p.assignments(at(8, 12))}
-    assert got == {
-        "A": 1,
-        "B": 2,
-        "D": 1,
-    }  # A ends 21:00 so D (22:00, lead 21:45) reuses slot 1
+    # A ends 21:00 so D (22:00, lead 21:45) reuses slot 1
+    assert got == {"A": 1, "B": 2, "D": 1}
     assert [e.title for e in p.overflow] == ["C"]
 
 
@@ -403,9 +397,8 @@ def test_non_viewer_replan_does_not_extend_hold():
     while t <= at(8, 21, 30):  # viewer polls into overtime, last poll 21:30:00
         assert p.resolve(1, t).event.title == "A"
         t += timedelta(seconds=10)
-    p.assignments(
-        at(8, 21, 31) + timedelta(seconds=30)
-    )  # /epg.xml fetch replans inside the hold window
+    # /epg.xml fetch replans inside the hold window
+    p.assignments(at(8, 21, 31) + timedelta(seconds=30))
     p.replan(at(8, 21, 31) + timedelta(seconds=30))
     # viewer returns after a gap longer than hold: A must not be re-pinned
     assert p.resolve(1, at(8, 21, 32) + timedelta(seconds=30)).event.title == "B"
@@ -432,9 +425,8 @@ def test_slots_needed_counts_peak_overlap():
     p = SlotPlanner(s)
     p.set_events(events, at(8, 17))
     assert len(p.overflow) == 2  # B and C overlap A
-    assert (
-        slots_needed(events, s, at(8, 17)) == 3
-    )  # A, B, C run together; D reuses A's slot
+    # A, B, C run together; D reuses A's slot
+    assert slots_needed(events, s, at(8, 17)) == 3
     assert slots_needed(events, s, at(8, 23)) == 1  # only D is left
     assert slots_needed([], s, at(8, 17)) == 0
 
@@ -594,9 +586,8 @@ def test_slot_stream_passthrough_for_first_source():
 def test_slot_stream_switch_keeps_counting_and_marks_discontinuity():
     st = SlotStream()
     st.rewrite(hls(500, 3), ("A", "10"))  # emitted 500..502
-    out, disc = segs(
-        st.rewrite(hls(20, 3, "b"), ("A", "454"))
-    )  # fallback channel, lower sequence
+    # fallback channel, lower sequence
+    out, disc = segs(st.rewrite(hls(20, 3, "b"), ("A", "454")))
     assert out == [(503, "b", True), (504, "b", False), (505, "b", False)] and disc == 0
     out, disc = segs(st.rewrite(hls(21, 3, "b"), ("A", "454")))
     assert (
@@ -622,25 +613,13 @@ def test_slot_stream_channel_order():
     st = SlotStream()
     assert st.order("A", ["10", "11", "12"], now=0) == ["10", "11", "12"]
     st.rewrite(hls(1, 1), ("A", "12"))
-    assert st.order("A", ["10", "11", "12"], now=0) == [
-        "12",
-        "10",
-        "11",
-    ]  # last working first
-    assert st.order("B", ["10", "11", "12"], now=0) == [
-        "10",
-        "11",
-        "12",
-    ]  # other event: no preference
+    # last working first
+    assert st.order("A", ["10", "11", "12"], now=0) == ["12", "10", "11"]
+    # other event: no preference
+    assert st.order("B", ["10", "11", "12"], now=0) == ["10", "11", "12"]
     st.record_failure("12", now=1)
     st.record_failure("10", now=2)
-    assert st.order("A", ["10", "11", "12"], now=3) == [
-        "11",
-        "12",
-        "10",
-    ]  # failed last, oldest first
-    assert st.order("A", ["10", "11", "12"], now=400) == [
-        "12",
-        "10",
-        "11",
-    ]  # failures expire
+    # failed last, oldest first
+    assert st.order("A", ["10", "11", "12"], now=3) == ["11", "12", "10"]
+    # failures expire
+    assert st.order("A", ["10", "11", "12"], now=400) == ["12", "10", "11"]

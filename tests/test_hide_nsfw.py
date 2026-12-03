@@ -115,9 +115,8 @@ def test_stream_route(monkeypatch, hide):
     assert streamed == (["52"] if hide else ["501", "52"])
 
 
-@pytest.mark.parametrize(
-    "page", [None, "error", "empty"]
-)  # not loaded yet, load raised, no cards
+# not loaded yet, load raised, no cards
+@pytest.mark.parametrize("page", [None, "error", "empty"])
 def test_streams_refused_until_channel_list_loads(monkeypatch, page):
     sd = make(monkeypatch, hide=True, page=page or "cards")
     if page == "error":
@@ -210,9 +209,10 @@ def test_channel_reload_retries_soon_while_list_has_no_cards(monkeypatch, hide):
     assert 1700 <= sleeps[1] <= 2000
 
 
+# last: "501²", isdigit() but not int()-able
 @pytest.mark.parametrize(
     "cid", ["501%3F", "501.php%3F", "501%23", "0501", "501%20", "501%C2%B2"]
-)  # last: "501²", isdigit() but not int()-able
+)
 def test_padded_hidden_ids_are_refused(monkeypatch, cid):
     client, streamed = route_client(monkeypatch, loaded(monkeypatch, hide=True))
     assert client.get(f"/stream/{cid}.m3u8").status_code == 404
