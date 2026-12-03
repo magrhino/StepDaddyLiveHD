@@ -645,6 +645,7 @@ def _write_logo(path: str, content: bytes):
     try:
         with os.fdopen(fd, "wb") as f:
             f.write(content)
+        os.chmod(tmp, 0o644)  # mkstemp creates 0600; keep the old mode
         os.replace(tmp, path)
     except BaseException:
         with contextlib.suppress(OSError):
