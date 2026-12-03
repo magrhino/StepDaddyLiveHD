@@ -23,7 +23,7 @@ from StepDaddyLiveHD.events import (
 )
 from StepDaddyLiveHD.step_daddy import Channel, StepDaddy, UpstreamBlocked
 
-from .utils import InvalidToken, urlsafe_base64_decode
+from .utils import InvalidToken, ensure_public_url, urlsafe_base64_decode
 
 logger = logging.getLogger(__name__)
 
@@ -411,6 +411,7 @@ async def content(path: str, host: str):
     try:
         host = step_daddy.content_url(host)
         url = step_daddy.content_url(path)
+        await ensure_public_url(url)
     except InvalidToken as e:
         logger.info("Content request refused: %s", e)
         return _invalid_token_response()

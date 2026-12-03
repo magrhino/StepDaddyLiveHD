@@ -14,7 +14,14 @@ from pydantic import BaseModel
 from rxconfig import config
 
 from .events import Event, channel_tvg_id, legacy_schedule, parse_schedule
-from .utils import custom_aes_decrypt, decrypt, decrypt_url, encrypt, urlsafe_base64
+from .utils import (
+    custom_aes_decrypt,
+    decrypt,
+    decrypt_url,
+    encrypt,
+    ensure_public_url,
+    urlsafe_base64,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -378,6 +385,7 @@ class StepDaddy:
     async def key(self, url: str, host: str):
         url = decrypt_url(url)
         host = decrypt(host)
+        await ensure_public_url(url)
         logger.info(f"Content_Key_Url: {_without_query(url)}")
         key_headers = self._headers(referer=f"{host}")
 
@@ -551,8 +559,11 @@ class StepDaddy:
     def playlist(self):
         data = "#EXTM3U\n"
         for channel in self.channels:
+            # Names come from DLHD's HTML: fold line breaks so a name can't add
+            # lines (a stream URL of its own) to the playlist.
+            name = " ".join(channel.name.split())
             entry = f" tvg-logo=\"{channel.logo}\",{
-                channel.name}" if channel.logo else f",{channel.name}"
+                name}" if channel.logo else f",{name}"
             # tvg-id matches the channel ids in /epg.xml.
             entry = f" tvg-id=\"{channel_tvg_id(channel.id)}\"{entry}"
             data += f"#EXTINF:-1{entry}\n{config.api_url}/stream/{channel.id}.m3u8\n"
