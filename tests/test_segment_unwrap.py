@@ -388,6 +388,22 @@ def test_png_rgb_rejects_short_ihdr(length):
         backend.unwrap_segment(data)
 
 
+def rgba_png(width, height, rows):
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
+    return png_with_ihdr(ihdr, b"".join(b"\0" + row for row in rows))
+
+
+def test_png_rgb_decodes_rgba_and_rejects_truncated_data():
+    width, height = 5, 3
+    rgba = junk(width * height * 4, seed=4)
+    rows = [rgba[y * width * 4 : (y + 1) * width * 4] for y in range(height)]
+    rgb = b"".join(rgba[i : i + 3] for i in range(0, len(rgba), 4))
+    assert backend.png_rgb(rgba_png(width, height, rows)) == rgb
+    # One byte short of the last scanline.
+    rows[-1] = rows[-1][:-1]
+    assert backend.png_rgb(rgba_png(width, height, rows)) is None
+
+
 def test_content_short_ihdr_returns_502(monkeypatch):
     body = png_with_ihdr(b"\0" * 8)
     monkeypatch.setattr(
