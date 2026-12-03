@@ -129,7 +129,7 @@ def test_deadline_stops_trying_channels(env, monkeypatch):
 
 
 def test_stream_cache_fits_all_slots():
-    assert backend.step_daddy._cache_size >= backend.event_settings.slots
+    assert backend.step_daddy.cache_size >= backend.event_settings.slots
 
 
 def test_epg_lists_event_slots(env):

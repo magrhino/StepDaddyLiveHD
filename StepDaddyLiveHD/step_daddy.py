@@ -209,6 +209,26 @@ class StepDaddy:
         """True while hiding is on but no channel list has loaded, so NSFW ids can't be told apart yet."""
         return self._hide_nsfw and not self._channels_loaded
 
+    @property
+    def cache_size(self) -> int:
+        """Most entries kept in the stream token and ticket caches."""
+        return self._cache_size
+
+    @cache_size.setter
+    def cache_size(self, size: int):
+        self._cache_size = size
+
+    def logo_urls(self) -> list[str]:
+        """Logo URLs listed in meta.json."""
+        return [meta["logo"] for meta in self._meta.values() if meta.get("logo")]
+
+    def stream_segment(self, url: str, referer: str):
+        """Stream a media segment from its CDN. Use with ``async with``."""
+        return self._session.stream("GET", url, headers=self._headers(referer=referer))
+
+    async def fetch_logo(self, url: str):
+        return await self._session.get(url, headers=self._headers())
+
     def _note_block(self, status: int, retry_after: str | None):
         """Start a block if DLHD answered 403/429 with Retry-After."""
         if status in (403, 429) and retry_after is not None:
