@@ -56,6 +56,7 @@ class FakeSession:
         self.m3u8_retry_after = None
         self.key_status = (200, None)  # (status, Retry-After) for content key requests
         self.ttl = 600
+        self.token = "t"  # playlist token the token endpoint hands out
         self.tickets = set()  # tickets DLHD currently accepts
         self.posts = []
 
@@ -87,7 +88,7 @@ class FakeSession:
                 return Resp(status=403, text="forbidden")
             if q.get("tk", [None])[0] not in self.tickets:  # tickets are per channel
                 return Resp(status=403, text='{"error":"ticket","reason":"bad"}')
-            return Resp(data={"token": "t", "ttl": self.ttl, "k": KEY})
+            return Resp(data={"token": self.token, "ttl": self.ttl, "k": KEY})
         if url.startswith("https://cdn.test/"):
             cid = url.split("/")[3]
             if cid in self.m3u8_raise:
@@ -584,3 +585,41 @@ def test_key_not_requested_while_blocked(sd):
     with pytest.raises(UpstreamBlocked):
         key(sd)
     assert len(sd._session.calls) == before
+
+
+# Live tokens and tickets in a log line can be replayed by anyone who can read
+# the logs, so URLs are logged without their query strings (issue #16).
+
+
+def test_stream_does_not_log_tokens_or_tickets(sd, caplog):
+    sd._session.token = "SECRET-TOKEN"
+    sd._session.ttl = 0  # the second request refreshes the token
+    with caplog.at_level("DEBUG", logger=step_daddy_module.logger.name):
+        asyncio.run(sd.stream("1"))
+        asyncio.run(sd.stream("1"))
+    assert "m3u8 playlist url : https://cdn.test/1/index.m3u8" in caplog.text
+    assert "SECRET-TOKEN" not in caplog.text
+
+
+def test_browser_pass_does_not_log_the_ticket(sd, real_browser_pass, caplog):
+    url = "https://edge.test/api/playlist-token?slug=slug1&tk=SECRET-TICKET"
+    with caplog.at_level("DEBUG", logger=step_daddy_module.logger.name):
+        assert real_browser_pass(FakePlaywright([BrowserResponse(url, 200)])) == url
+    assert "playlist_token_url: https://edge.test/api/playlist-token" in caplog.text
+    assert "SECRET-TICKET" not in caplog.text
+
+
+def test_key_does_not_log_the_query_string(sd, caplog):
+    sd._session.key_status = (404, None)  # the URL is logged before the request
+    with (
+        caplog.at_level("DEBUG", logger=step_daddy_module.logger.name),
+        pytest.raises(Exception, match="Failed to get key"),
+    ):
+        asyncio.run(
+            sd.key(
+                encrypt("https://key.test/k1?sig=SECRET-SIG"),
+                encrypt("https://src.test/1"),
+            )
+        )
+    assert "Content_Key_Url: https://key.test/k1" in caplog.text
+    assert "SECRET-SIG" not in caplog.text
