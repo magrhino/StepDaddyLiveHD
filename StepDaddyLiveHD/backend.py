@@ -105,7 +105,7 @@ def gunzip(data: bytes) -> bytes:
 
 
 def inflate_zlib(data: bytes) -> bytes:
-    return zlib.decompress(bytes(data))
+    return zlib.decompress(data)
 
 
 def paeth(a: int, b: int, c: int) -> int:
@@ -209,7 +209,7 @@ def png_rgb(data: bytes) -> bytes | None:
             or (colour_type != 2 and colour_type != 6):
         return None
 
-    raw = inflate_zlib(bytes(idat))
+    raw = inflate_zlib(idat)
 
     bpp = 4 if colour_type == 6 else 3
     stride = width * bpp
@@ -275,12 +275,7 @@ def png_rgb(data: bytes) -> bytes | None:
 def find_pixel(rgb: bytes | None) -> int:
     if not rgb or len(rgb) < 0x0C:
         return -1
-    for i in range(len(rgb) - 7):
-        if rgb[i] != MAGIC_PIX[0]:
-            continue
-        if rgb[i:i + len(MAGIC_PIX)] == MAGIC_PIX:
-            return i
-    return -1
+    return rgb.find(MAGIC_PIX)
 
 
 def unwrap_pixels(data: bytes) -> bytes | None:
@@ -338,22 +333,25 @@ def unwrap_segment(data: bytes) -> bytes:
         raise ValueError("TS payload not found")
 
     # 4. "TIKTIKRAW" marker followed by the raw TS.
-    for i in range(len(data) - len(MAGIC_TS_RAW)):
-        if data[i:i + len(MAGIC_TS_RAW)] == MAGIC_TS_RAW:
-            payload = data[i + len(MAGIC_TS_RAW):]
-            if payload and payload[0] == TS_SYNC:
-                return payload
+    i = data.find(MAGIC_TS_RAW)
+    while 0 <= i < len(data) - len(MAGIC_TS_RAW):
+        payload = data[i + len(MAGIC_TS_RAW):]
+        if payload[0] == TS_SYNC:
+            return payload
+        i = data.find(MAGIC_TS_RAW, i + 1)
 
     # 5. "TIKTIKTSGZ" marker followed by a gzip-compressed TS.
-    for i in range(len(data) - len(MAGIC_TS_GZ)):
-        if data[i:i + len(MAGIC_TS_GZ)] == MAGIC_TS_GZ:
-            return gunzip(data[i + len(MAGIC_TS_GZ):])
+    i = data.find(MAGIC_TS_GZ)
+    if 0 <= i < len(data) - len(MAGIC_TS_GZ):
+        return gunzip(data[i + len(MAGIC_TS_GZ):])
 
     # 6. Fall back to scanning for the MPEG-TS sync pattern: 0x47 at offset
     #    i and again at i+188 (the start of the next 188-byte packet).
-    for i in range(len(data) - TS_PACKET_SIZE):
-        if data[i] == TS_SYNC and data[i + TS_PACKET_SIZE] == TS_SYNC:
+    i = data.find(TS_SYNC)
+    while 0 <= i < len(data) - TS_PACKET_SIZE:
+        if data[i + TS_PACKET_SIZE] == TS_SYNC:
             return data[i:]
+        i = data.find(TS_SYNC, i + 1)
     raise ValueError("TS payload not found")
 
 
@@ -407,7 +405,7 @@ async def content(path: str, host: str):
                 encoded.extend(chunk)
 
             try:
-                ts = unwrap_now(bytes(encoded))
+                ts = await asyncio.to_thread(unwrap_now, encoded)
 
             except Exception as exc:
                 logger.warning("Unable to decode media segment: %s", exc)
