@@ -96,6 +96,8 @@ def old_unwrap_segment(data):
 
 
 def old_unwrap_now(data):
+    if not isinstance(data, (bytes, bytearray, memoryview)):
+        return data
     data = bytes(data)
     try:
         out = old_unwrap_segment(data)
@@ -209,6 +211,8 @@ def test_tiktikraw():
     assert_same(junk(50) + raw + b"x" + junk(50, 2) + raw + TS, ("ok", TS))
     # A marker at the very end has no payload; the old scan never matched it.
     assert_same(junk(500) + raw)
+    # One byte after the marker: the last offset the old scan matched.
+    assert_same(junk(500) + raw + b"\x47", ("ok", b"\x47"))
 
 
 def test_tiktiktsgz():
@@ -219,6 +223,8 @@ def test_tiktiktsgz():
     # A marker at the very end: the old scan skipped it.
     assert_same(junk(500) + gz)
     assert_same(TS + gz)
+    # One byte after the marker: the old scan tried to gunzip it.
+    assert_same(junk(500) + gz + b"x", ("error", zlib.error))
 
 
 def test_bare_ts_sync():
@@ -315,3 +321,15 @@ def test_content_unwraps_segment_in_worker_thread(monkeypatch):
     assert r.status_code == 200
     assert r.content == TS
     assert calls == ["worker thread"]
+
+
+def test_content_decode_failure_in_worker_thread_returns_502(monkeypatch):
+    monkeypatch.setattr(
+        backend.step_daddy._session,
+        "stream",
+        lambda method, url, headers=None: FakeSegment(png(8, 8, junk(192))),
+    )
+    path = f"/content/{encrypt('https://cdn.test/s.png')}/{encrypt('https://src.test/1')}.ts"
+    r = TestClient(backend.fastapi_app).get(path)
+    assert r.status_code == 502
+    assert r.json() == {"error": "Unable to decode media segment"}
