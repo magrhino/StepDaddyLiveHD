@@ -132,6 +132,35 @@ def test_reload_with_cards_replaces_the_list():
     assert sorted(c.name for c in sd.channels) == ["ABC East", "Adult Swim"]
 
 
+# --- #25: only a good channel page moves the base URL ---------------------------
+
+
+@pytest.mark.parametrize(
+    "status,text",
+    [
+        (503, "<html>Service unavailable</html>"),
+        (200, "<html>Just a moment...</html>"),
+        (503, CARDS),
+    ],
+)
+def test_failed_load_redirect_keeps_base_url(status, text):
+    sd = make(
+        lambda url: Resp("https://other.example/challenge", status=status, text=text)
+    )
+    base = sd._base_url
+    load(sd, "load_channels")
+    assert sd._base_url == base
+    assert len(sd._session.urls) == 1
+
+
+def test_good_load_redirect_adopts_new_base_url():
+    sd = make(
+        lambda url: Resp("https://new-dlhd.example/24-7-channels.php", text=CARDS)
+    )
+    load(sd, "load_channels")
+    assert sd._base_url == "https://new-dlhd.example"
+
+
 # --- #14: loaders respect the block --------------------------------------------
 
 
@@ -168,14 +197,20 @@ def test_schedule_error_without_retry_after_does_not_block():
     assert sd._blocked_until == 0.0
 
 
-def test_schedule_page_gets_empty_schedule_while_blocked(monkeypatch, caplog):
-    sd = make()
-    sd._blocked_until = time.monotonic() + 600
+# --- #24: schedule page views never fetch -------------------------------------
+
+
+@pytest.mark.parametrize("blocked", [False, True])
+def test_schedule_page_views_make_no_request(monkeypatch, blocked):
+    # The homepage answers 500 without Retry-After, so the schedule stays empty.
+    sd = make(lambda url: Resp(url, status=500))
+    if blocked:
+        sd._blocked_until = time.monotonic() + 600
     monkeypatch.setattr(backend, "step_daddy", sd)
-    with caplog.at_level("WARNING", logger=backend.logger.name):
+    for _ in range(5):
         assert asyncio.run(backend.get_schedule()) == {}
+        assert asyncio.run(sd.schedule()) == {}
     assert sd._session.urls == []
-    assert "Schedule unavailable" in caplog.text
 
 
 # --- #14: refresh loops wait out the block -------------------------------------

@@ -154,15 +154,6 @@ class StepDaddy:
             if response.status_code != 200:
                 self._check_blocked(response)
 
-            # Logic to update self._base_url if it hase moved to a new domain
-            url_from_resp = urlparse(response.url)
-            extracted_base_url = f"{
-                url_from_resp.scheme}://{url_from_resp.netloc}"
-            if extracted_base_url != self._base_url:
-                logger.info(f"Updated baseUrl: {extracted_base_url}")
-                self._base_url = extracted_base_url
-
-
             matches = re.findall(
                 r'<a class="card"\s+href="/watch\.php\?id=(\d+)"[^>]*>\s*<div class="card__title">(.*?)</div>',
                 response.text,
@@ -187,6 +178,15 @@ class StepDaddy:
                 channels.append(
                     Channel(id=channel_id, name=channel_name, tags=meta.get("tags", []), logo=logo))
             if matches:
+                if response.status_code == 200:
+                    # Logic to update self._base_url if it hase moved to a new domain.
+                    # Only a good channel page counts: an error or challenge page on another host must not repoint it.
+                    url_from_resp = urlparse(response.url)
+                    extracted_base_url = f"{
+                        url_from_resp.scheme}://{url_from_resp.netloc}"
+                    if extracted_base_url != self._base_url:
+                        logger.info(f"Updated baseUrl: {extracted_base_url}")
+                        self._base_url = extracted_base_url
                 self._channels_loaded = True
                 # Only a page with channel cards replaces the list; a failed or blocked reload keeps the last one.
                 self.channels = sorted(channels, key=lambda channel: (
@@ -550,6 +550,5 @@ class StepDaddy:
         self.events = parse_schedule(response.text, now=datetime.now(UTC))
 
     async def schedule(self):
-        if not self.events:
-            await self.load_schedule()
+        # Page views never fetch: backend.update_schedule() loads the schedule in the background.
         return legacy_schedule(self.events)
