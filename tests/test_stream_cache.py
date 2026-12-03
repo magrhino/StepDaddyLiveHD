@@ -1,22 +1,31 @@
 """stream() per-channel cache lifecycle, against a fake DLHD session (no network)."""
+
 import asyncio
 import base64
 import sys
 import time
-from urllib.parse import parse_qs, urlparse
 import types
+from urllib.parse import parse_qs, urlparse
 
 import pytest
 
 try:
     import rxconfig  # noqa: F401  (real config when reflex is installed)
 except ImportError:
-    sys.modules["rxconfig"] = types.SimpleNamespace(config=types.SimpleNamespace(
-        api_url="http://localhost:3535", proxy_content=True, socks5=""))
+    sys.modules["rxconfig"] = types.SimpleNamespace(
+        config=types.SimpleNamespace(
+            api_url="http://localhost:3535", proxy_content=True, socks5=""
+        )
+    )
 
-from StepDaddyLiveHD.step_daddy import BLOCK_DEFAULT, BLOCK_MAX, StepDaddy, UpstreamBlocked  # noqa: E402
-from StepDaddyLiveHD import step_daddy as step_daddy_module  # noqa: E402
-from StepDaddyLiveHD.utils import encrypt  # noqa: E402
+from StepDaddyLiveHD import step_daddy as step_daddy_module
+from StepDaddyLiveHD.step_daddy import (
+    BLOCK_DEFAULT,
+    BLOCK_MAX,
+    StepDaddy,
+    UpstreamBlocked,
+)
+from StepDaddyLiveHD.utils import encrypt
 
 KEY = base64.urlsafe_b64encode(b"k" * 16).decode().rstrip("=")
 PLAYLIST = "#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:0\n"
@@ -41,14 +50,16 @@ class FakeSession:
         self.m3u8_raise = set()  # channel ids whose m3u8 request raises
         self.no_iframe = set()  # channel ids whose stream page has no player iframe
         self.page_status = {}  # channel id -> stream page status (outage)
-        self.token_retry_after = None  # Retry-After on a 403 from the token endpoint (IP block)
+        self.token_retry_after = (
+            None  # Retry-After on a 403 from the token endpoint (IP block)
+        )
         self.m3u8_retry_after = None
         self.key_status = (200, None)  # (status, Retry-After) for content key requests
         self.ttl = 600
         self.tickets = set()  # tickets DLHD currently accepts
         self.posts = []
 
-    async def get(self, url, headers=None, timeout=None):
+    async def get(self, url, headers=None, timeout=None):  # noqa: ASYNC109  mirrors AsyncSession.get
         self.calls.append(url)
         if "/stream/stream-" in url:
             cid = url.rsplit("-", 1)[1].split(".")[0]
@@ -59,13 +70,19 @@ class FakeSession:
             return Resp(text=f'<iframe src="https://src.test/{cid}" width="100%">')
         if url.startswith("https://src.test/"):
             cid = url.rsplit("/", 1)[1]
-            return Resp(text=f'const SRC = "https://cdn.test/{cid}/index.m3u8";\n'
-                             f'const CHANNEL = "slug{cid}";\nconst EDGE = "https://edge.test";')
+            return Resp(
+                text=f'const SRC = "https://cdn.test/{cid}/index.m3u8";\n'
+                f'const CHANNEL = "slug{cid}";\nconst EDGE = "https://edge.test";'
+            )
         if "/api/playlist-token" in url:
             q = parse_qs(urlparse(url).query)
             cid = q["slug"][0].removeprefix("slug")
             if self.token_retry_after is not None:
-                return Resp(status=403, text="forbidden", headers={"retry-after": self.token_retry_after})
+                return Resp(
+                    status=403,
+                    text="forbidden",
+                    headers={"retry-after": self.token_retry_after},
+                )
             if cid in self.token_fail:
                 return Resp(status=403, text="forbidden")
             if q.get("tk", [None])[0] not in self.tickets:  # tickets are per channel
@@ -76,17 +93,23 @@ class FakeSession:
             if cid in self.m3u8_raise:
                 raise ConnectionError("boom")
             if self.m3u8_retry_after is not None:
-                return Resp(status=403, text="forbidden", headers={"retry-after": self.m3u8_retry_after})
+                return Resp(
+                    status=403,
+                    text="forbidden",
+                    headers={"retry-after": self.m3u8_retry_after},
+                )
             status = self.m3u8_status.get(cid, 200)
             return Resp(status=status, text=PLAYLIST if status == 200 else "nope")
         if url.startswith("https://key.test/"):
             status, retry_after = self.key_status
-            return Resp(status=status, text="k" if status == 200 else "slow down",
-                        headers={"retry-after": retry_after} if retry_after else None)
+            return Resp(
+                status=status,
+                text="k" if status == 200 else "slow down",
+                headers={"retry-after": retry_after} if retry_after else None,
+            )
         raise AssertionError(f"unexpected url {url}")
 
-
-    async def post(self, url, timeout=None):
+    async def post(self, url, timeout=None):  # noqa: ASYNC109  mirrors AsyncSession.post
         self.posts.append(url)
         return Resp()
 
@@ -150,7 +173,7 @@ def test_failed_token_refresh_rescrapes(sd):
     sd._session.ttl = 0  # token expires immediately, so the next hit refreshes
     asyncio.run(sd.stream("1"))
     sd._session.token_fail.add("1")
-    with pytest.raises(Exception):
+    with pytest.raises(Exception, match="Playlist token request failed"):
         asyncio.run(sd.stream("1"))  # refresh fails, rescrape's token also fails
     assert "1" not in sd._cache and scrapes(sd, "1") == 2
     sd._session.token_fail.clear()
@@ -247,7 +270,8 @@ def test_ticket_from_an_abandoned_request_is_kept(sd):
 
     async def give_up_then_retry():
         with pytest.raises(TimeoutError):
-            await asyncio.wait_for(sd.stream("1"), 0.05)  # e.g. an event slot's deadline
+            # e.g. an event slot's deadline
+            await asyncio.wait_for(sd.stream("1"), 0.05)
         await asyncio.sleep(0.2)  # the browser pass finishes anyway
         return await sd.stream("1")
 
@@ -259,7 +283,9 @@ def test_kept_tickets_are_bounded(sd):
     sd._cache_size = 2
     for cid in ("1", "2", "3"):
         asyncio.run(sd.stream(cid))
-    assert len(sd._tickets) == 2 and not any(u.endswith("stream-1.php") for u in sd._tickets)
+    assert len(sd._tickets) == 2 and not any(
+        u.endswith("stream-1.php") for u in sd._tickets
+    )
 
 
 class BrowserResponse:
@@ -271,11 +297,11 @@ def test_kept_ticket_survives_other_token_failures(sd):
     # Only a ticket rejection costs a browser pass; a failing edge doesn't.
     asyncio.run(sd.stream("1"))
     sd._session.m3u8_status["1"] = 404
-    with pytest.raises(Exception):
+    with pytest.raises(Exception, match="m3u8 playlist status code: 404"):
         asyncio.run(sd.stream("1"))  # drops the cache entry, keeps the ticket
     del sd._session.m3u8_status["1"]
     sd._session.token_fail.add("1")  # 403 without a ticket error
-    with pytest.raises(Exception):
+    with pytest.raises(Exception, match="Playlist token request failed"):
         asyncio.run(sd.stream("1"))
     sd._session.token_fail.clear()
     assert asyncio.run(sd.stream("1")).startswith("#EXTM3U")
@@ -335,22 +361,41 @@ class FakePlaywright:
 @pytest.fixture
 def real_browser_pass(sd, monkeypatch):
     """Run the real _load_in_browser against a FakePlaywright."""
-    monkeypatch.setattr(step_daddy_module.config, "cdp_host", "http://cdp.test", raising=False)
+    monkeypatch.setattr(
+        step_daddy_module.config, "cdp_host", "http://cdp.test", raising=False
+    )
     monkeypatch.setattr(step_daddy_module, "TICKET_TIMEOUT", 0.2)
 
     def run(fake):
         monkeypatch.setattr(step_daddy_module, "async_playwright", fake)
-        return asyncio.run(StepDaddy._load_in_browser(sd, "https://dlhd.test/stream/stream-1.php",
-                                                      "https://edge.test", "slug1"))
+        return asyncio.run(
+            StepDaddy._load_in_browser(
+                sd,
+                "https://dlhd.test/stream/stream-1.php",
+                "https://edge.test",
+                "slug1",
+            )
+        )
+
     return run
 
 
 def test_browser_pass_returns_the_ticketed_url(sd, real_browser_pass):
     url = "https://edge.test/api/playlist-token?slug=slug1&tk=abc"
-    fake = FakePlaywright([BrowserResponse("https://edge.test/api/playlist-token?slug=slug10&tk=x", 200),
-                           BrowserResponse(url, 200)])
+    fake = FakePlaywright(
+        [
+            BrowserResponse(
+                "https://edge.test/api/playlist-token?slug=slug10&tk=x", 200
+            ),
+            BrowserResponse(url, 200),
+        ]
+    )
     assert real_browser_pass(fake) == url
-    assert fake.closed and fake.stopped and sd._session.posts == ["http://cdp.test/fingerprint/12345/close"]
+    assert (
+        fake.closed
+        and fake.stopped
+        and sd._session.posts == ["http://cdp.test/fingerprint/12345/close"]
+    )
 
 
 def test_browser_pass_blocks_ad_domains(sd, real_browser_pass):
@@ -387,7 +432,9 @@ def test_missing_iframe_raises_index_error(sd):
 
 def test_failed_token_on_scrape_is_reported(sd):
     sd._session.token_fail.add("1")
-    with pytest.raises(Exception, match="scrape failed: Playlist token request failed with code: 403"):
+    with pytest.raises(
+        Exception, match="scrape failed: Playlist token request failed with code: 403"
+    ):
         asyncio.run(sd.stream("1"))
     assert "1" not in sd._cache
 
@@ -404,7 +451,8 @@ def test_no_ticket_fails_with_its_cause(sd):
     with pytest.raises(Exception, match="scrape failed: No ticketed token request"):
         asyncio.run(sd.stream("1"))
     assert "1" not in sd._cache
-    assert asyncio.run(sd.stream("2")).startswith("#EXTM3U")  # other channels unaffected
+    # other channels unaffected
+    assert asyncio.run(sd.stream("2")).startswith("#EXTM3U")
 
 
 # --- DLHD IP block (403/429 with Retry-After)
@@ -451,8 +499,10 @@ def test_blocked_m3u8_evicts_and_blocks(sd):
         asyncio.run(sd.stream("2"))
 
 
-@pytest.mark.parametrize("value, expected", [
-    ("Wed, 21 Oct 2026 07:28:00 GMT", BLOCK_DEFAULT), ("99999", BLOCK_MAX), ("0", 1)])
+@pytest.mark.parametrize(
+    "value, expected",
+    [("Wed, 21 Oct 2026 07:28:00 GMT", BLOCK_DEFAULT), ("99999", BLOCK_MAX), ("0", 1)],
+)
 def test_retry_after_bounds(sd, value, expected):
     sd._session.token_retry_after = value
     with pytest.raises(UpstreamBlocked) as e:
@@ -465,22 +515,37 @@ def test_block_started_while_waiting_for_the_browser(sd):
     sd.browser.during = lambda cid: setattr(sd, "_blocked_until", time.monotonic() + 60)
 
     async def two_channels():
-        return await asyncio.gather(sd.stream("1"), sd.stream("2"), return_exceptions=True)
+        return await asyncio.gather(
+            sd.stream("1"), sd.stream("2"), return_exceptions=True
+        )
 
-    first, second = asyncio.run(two_channels())
+    _first, second = asyncio.run(two_channels())
     assert isinstance(second, UpstreamBlocked)
     assert sd.browser.passes == ["1"]  # channel 2 never loaded in the browser
 
 
-@pytest.mark.parametrize("status, retry_after, blocked", [(403, "120", True), (403, None, False)])
+@pytest.mark.parametrize(
+    "status, retry_after, blocked", [(403, "120", True), (403, None, False)]
+)
 def test_browser_token_failure(sd, status, retry_after, blocked):
     async def run():
         found = asyncio.get_running_loop().create_future()
         url = "https://edge.test/api/playlist-token?slug=slug1&tk=x"
-        sd._on_browser_response(found, BrowserResponse("https://edge.test/other", 200), "https://edge.test", "slug1")
+        sd._on_browser_response(
+            found,
+            BrowserResponse("https://edge.test/other", 200),
+            "https://edge.test",
+            "slug1",
+        )
         assert not found.done()  # unrelated responses are ignored
-        sd._on_browser_response(found, BrowserResponse(url, status, {"retry-after": retry_after} if retry_after else {}),
-                                "https://edge.test", "slug1")
+        sd._on_browser_response(
+            found,
+            BrowserResponse(
+                url, status, {"retry-after": retry_after} if retry_after else {}
+            ),
+            "https://edge.test",
+            "slug1",
+        )
         with pytest.raises(Exception, match=f"failed with code {status}"):
             await found
 
@@ -491,11 +556,15 @@ def test_browser_token_failure(sd, status, retry_after, blocked):
 def test_block_seen_by_the_browser_is_reported_as_one(sd, real_browser_pass):
     url = "https://edge.test/api/playlist-token?slug=slug1&tk=abc"
     with pytest.raises(UpstreamBlocked):
-        real_browser_pass(FakePlaywright([BrowserResponse(url, 403, {"retry-after": "120"})]))
+        real_browser_pass(
+            FakePlaywright([BrowserResponse(url, 403, {"retry-after": "120"})])
+        )
 
 
 def key(sd):
-    return asyncio.run(sd.key(encrypt("https://key.test/k1"), encrypt("https://src.test/1")))
+    return asyncio.run(
+        sd.key(encrypt("https://key.test/k1"), encrypt("https://src.test/1"))
+    )
 
 
 def test_key_429_does_not_block_streams(sd):

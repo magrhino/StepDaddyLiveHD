@@ -1,7 +1,8 @@
 import reflex as rx
+
 from rxconfig import config
 from StepDaddyLiveHD import backend
-from StepDaddyLiveHD.components import navbar, MediaPlayer
+from StepDaddyLiveHD.components import MediaPlayer, navbar
 from StepDaddyLiveHD.step_daddy import Channel
 
 media_player = MediaPlayer.create

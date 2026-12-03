@@ -1,8 +1,10 @@
-import reflex as rx
-from typing import Dict, List, TypedDict
-from zoneinfo import ZoneInfo
 from datetime import datetime, timedelta
+from typing import TypedDict
+from zoneinfo import ZoneInfo
+
+import reflex as rx
 from dateutil import parser
+
 from StepDaddyLiveHD import backend
 from StepDaddyLiveHD.components import navbar
 
@@ -17,29 +19,29 @@ class EventItem(TypedDict):
     time: str
     dt: datetime
     category: str
-    channels: List[ChannelItem]
+    channels: list[ChannelItem]
 
 
 class ScheduleState(rx.State):
-    events: List[EventItem] = []
-    categories: Dict[str, bool] = {}
+    events: list[EventItem] = []
+    categories: dict[str, bool] = {}
     switch: bool = True
     search_query: str = ""
 
     @staticmethod
-    def get_channels(channels: dict) -> List[ChannelItem]:
+    def get_channels(channels: dict) -> list[ChannelItem]:
         channel_list = []
         if isinstance(channels, list):
             for channel in channels:
                 try:
                     channel_list.append(ChannelItem(name=channel["channel_name"], id=channel["channel_id"]))
-                except:
+                except Exception:
                     continue
         elif isinstance(channels, dict):
             for channel_dic in channels:
                 try:
                     channel_list.append(ChannelItem(name=channels[channel_dic]["channel_name"], id=channels[channel_dic]["channel_id"]))
-                except:
+                except Exception:
                     continue
         return channel_list
 
@@ -82,7 +84,7 @@ class ScheduleState(rx.State):
         self.search_query = value
 
     @rx.var
-    def filtered_events(self) -> List[EventItem]:
+    def filtered_events(self) -> list[EventItem]:
         now = datetime.now(ZoneInfo("UTC")) - timedelta(minutes=30)
         query = self.search_query.strip().lower()
 

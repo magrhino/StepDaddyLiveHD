@@ -1,6 +1,5 @@
-from .watch import watch
 from .playlist import playlist
 from .schedule import schedule
+from .watch import watch
 
-
-__all__ = ["watch", "playlist", "schedule"]
+__all__ = ["playlist", "schedule", "watch"]

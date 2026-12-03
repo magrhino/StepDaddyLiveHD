@@ -1,0 +1,59 @@
+# Ruff lint and format settings. Run from the repo root:
+#   ruff check .
+#   ruff format --check .
+# This file is the full rule set. It does not extend a user-level config, so
+# local runs and CI agree.
+
+target-version = "py313"
+line-length = 88
+# Honor excludes even when an editor or hook passes a file path directly.
+force-exclude = true
+extend-exclude = [
+    ".web",
+    ".states",
+    "assets/external",
+]
+
+[lint]
+select = [
+    "E",     # pycodestyle errors
+    "W",     # pycodestyle warnings
+    "F",     # pyflakes
+    "I",     # isort
+    "B",     # flake8-bugbear
+    "UP",    # pyupgrade
+    "SIM",   # flake8-simplify
+    "C4",    # flake8-comprehensions
+    "RUF",   # Ruff-specific rules
+    "ASYNC", # flake8-async
+]
+ignore = [
+    "E501", # line length: the formatter owns it
+]
+
+# Narrow exceptions in upstream-owned files. Ignoring them here instead of
+# with inline noqa comments leaves upstream's lines untouched.
+[lint.per-file-ignores]
+# Reflex declares State vars and Component props as class attributes with
+# mutable defaults. ClassVar would stop them being vars.
+"StepDaddyLiveHD/StepDaddyLiveHD.py" = ["RUF012"]
+"StepDaddyLiveHD/components/media_player.py" = ["RUF012"]
+"StepDaddyLiveHD/pages/schedule.py" = ["RUF012"]
+# The /logo route caches logos with blocking os.path and open() calls.
+# Moving them off the event loop changes behavior, so it is left as is.
+"StepDaddyLiveHD/backend.py" = ["ASYNC230", "ASYNC240"]
+
+[format]
+# Upstream (Plaza4756/StepDaddyLiveHD) owns these files and the fork merges
+# upstream regularly. Reformatting them would conflict with every sync, so
+# only fork-owned code is formatted. Lint still applies to every file.
+exclude = [
+    "rxconfig.py",
+    "StepDaddyLiveHD/StepDaddyLiveHD.py",
+    "StepDaddyLiveHD/__init__.py",
+    "StepDaddyLiveHD/backend.py",
+    "StepDaddyLiveHD/step_daddy.py",
+    "StepDaddyLiveHD/utils.py",
+    "StepDaddyLiveHD/components/**",
+    "StepDaddyLiveHD/pages/**",
+]
