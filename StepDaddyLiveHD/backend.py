@@ -1,7 +1,7 @@
 import os
 import asyncio
 import logging
-from StepDaddyLiveHD.step_daddy import StepDaddy, Channel
+from StepDaddyLiveHD.step_daddy import StepDaddy, Channel, UpstreamBlocked
 from fastapi import Response, status, FastAPI
 from fastapi.responses import JSONResponse, StreamingResponse, FileResponse
 from .utils import urlsafe_base64_decode
@@ -38,8 +38,16 @@ async def stream(channel_id: str):
         )
     except IndexError:
         return JSONResponse(content={"error": "Stream not found"}, status_code=status.HTTP_404_NOT_FOUND)
+    except UpstreamBlocked as e:
+        return _blocked_response(e)
     except Exception as e:
         return JSONResponse(content={"error": str(e)}, status_code=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+def _blocked_response(e: UpstreamBlocked):
+    return JSONResponse(content={"error": str(e)},
+                        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                        headers={"Retry-After": str(max(1, int(e.retry_after)))})
 
 
 @fastapi_app.get("/key/{url}/{host}")
@@ -50,6 +58,8 @@ async def key(url: str, host: str):
             media_type="application/octet-stream",
             headers={"Content-Disposition": "attachment; filename=key"}
         )
+    except UpstreamBlocked as e:
+        return _blocked_response(e)
     except Exception as e:
         return JSONResponse(content={"error": str(e)}, status_code=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
@@ -348,6 +358,8 @@ def unwrap_now(data: bytes) -> bytes:
 @fastapi_app.get("/content/{path}/{host}.ts")
 async def content(path: str, host: str):
     try:
+        # No DLHD back-off check here: segments come from a third-party CDN, not
+        # DLHD's edge, so its errors say nothing about a DLHD block.
         host = step_daddy.content_url(host)
         headers = step_daddy._headers(referer=host)
         async with step_daddy._session.stream(
