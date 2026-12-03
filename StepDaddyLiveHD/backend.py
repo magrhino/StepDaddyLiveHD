@@ -461,6 +461,10 @@ async def update_channels():
             # Reflex cancels lifespan tasks on shutdown; swallowing it kept this
             # loop running until the container was killed.
             raise
+        except UpstreamBlocked as e:
+            delay = max(e.retry_after, CHANNEL_RETRY_SECONDS)
+            logger.warning("Channel list load skipped while DLHD blocks this IP; retrying in %ds", delay)
+            await asyncio.sleep(delay)
         except Exception:
             logger.exception("Channel list load failed; retrying in %ss", CHANNEL_RETRY_SECONDS)
             await asyncio.sleep(CHANNEL_RETRY_SECONDS)
@@ -482,7 +486,12 @@ def playlist():
 
 
 async def get_schedule():
-    return await step_daddy.schedule()
+    try:
+        return await step_daddy.schedule()
+    except Exception as e:
+        # The schedule page shows an empty schedule instead of failing to load.
+        logger.warning("Schedule unavailable: %s", e)
+        return {}
 
 
 # ---------------------------------------------------------------------------
@@ -510,6 +519,9 @@ async def update_schedule():
             delay = 900
         except asyncio.CancelledError:
             raise
+        except UpstreamBlocked as e:
+            delay = max(e.retry_after, 60)
+            logger.warning("Schedule refresh skipped while DLHD blocks this IP; retrying in %ds", delay)
         except Exception as e:
             logger.warning("Schedule refresh failed, retrying in 60s: %s", e)
             delay = 60

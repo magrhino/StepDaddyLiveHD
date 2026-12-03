@@ -142,6 +142,7 @@ class StepDaddy:
         return headers
 
     async def load_channels(self):
+        self._check_blocked()
         channels = []
         try:
             channels_url = f"{self._base_url}/24-7-channels.php"
@@ -149,6 +150,8 @@ class StepDaddy:
                 url=channels_url,
                 headers=self._headers(),
             )
+            if response.status_code != 200:
+                self._check_blocked(response)
 
             # Logic to update self._base_url if it hase moved to a new domain
             url_from_resp = urlparse(response.url)
@@ -165,8 +168,9 @@ class StepDaddy:
                 re.DOTALL
             )
             if not matches:
-                logger.warning("No channels found at %s (status %s); blocked, or the page layout changed",
-                               channels_url, response.status_code)
+                logger.warning("No channels found at %s (status %s); blocked, or the page layout changed; "
+                               "keeping the previous %d channels", channels_url, response.status_code,
+                               len(self.channels))
             for channel_id, channel_name in matches:
                 channel_name = html.unescape(
                     channel_name.strip()).replace("#", "")
@@ -183,9 +187,12 @@ class StepDaddy:
                     Channel(id=channel_id, name=channel_name, tags=meta.get("tags", []), logo=logo))
             if matches:
                 self._channels_loaded = True
-        finally:
-            self.channels = sorted(channels, key=lambda channel: (
-                channel.name.startswith("18"), channel.name))
+                # Only a page with channel cards replaces the list; a failed or blocked reload keeps the last one.
+                self.channels = sorted(channels, key=lambda channel: (
+                    channel.name.startswith("18"), channel.name))
+        except Exception as e:
+            logger.warning("Channel list load failed (%s); keeping the previous %d channels", e, len(self.channels))
+            raise
 
     def is_hidden(self, channel_id: str) -> bool:
         if not self._hide_nsfw:
@@ -531,9 +538,11 @@ class StepDaddy:
     async def load_schedule(self):
         # /schedule/schedule-generated.php now returns 403; the schedule
         # lives in the homepage HTML instead.
+        self._check_blocked()
         response = await self._session.get(
             url=f"{self._base_url}/", headers=self._headers(), timeout=30)
         if response.status_code != 200:
+            self._check_blocked(response)
             raise Exception(f"Schedule page failed with code {response.status_code}")
         self.events = parse_schedule(response.text, now=datetime.now(UTC))
 
