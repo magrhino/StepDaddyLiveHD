@@ -1,35 +1,51 @@
 """/event/<slot>.m3u8 route: slot resolution, channel fallback and preference, deadline."""
+
 import asyncio
 import re
 import sys
 import types
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
 try:
     import rxconfig  # noqa: F401  (real config when reflex is installed)
 except ImportError:
-    sys.modules["rxconfig"] = types.SimpleNamespace(config=types.SimpleNamespace(
-        api_url="http://localhost:3535", proxy_content=True, socks5=""))
+    sys.modules["rxconfig"] = types.SimpleNamespace(
+        config=types.SimpleNamespace(
+            api_url="http://localhost:3535", proxy_content=True, socks5=""
+        )
+    )
 
-from fastapi.testclient import TestClient  # noqa: E402
+from fastapi.testclient import TestClient
 
-from StepDaddyLiveHD import backend  # noqa: E402
-from StepDaddyLiveHD.events import Event, EventChannel, EventSettings, SlotPlanner  # noqa: E402
-from StepDaddyLiveHD.step_daddy import UpstreamBlocked  # noqa: E402
+from StepDaddyLiveHD import backend
+from StepDaddyLiveHD.events import Event, EventChannel, EventSettings, SlotPlanner
+from StepDaddyLiveHD.step_daddy import UpstreamBlocked
 
 
 def playlist(channel_id, seq=100):
-    return (f"#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:{seq}\n"
-            f"#EXTINF:6.0,\nhttp://x/{channel_id}/{seq}.ts\n")
+    return (
+        f"#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:{seq}\n"
+        f"#EXTINF:6.0,\nhttp://x/{channel_id}/{seq}.ts\n"
+    )
 
 
 @pytest.fixture
 def env(monkeypatch):
-    now = datetime.now(timezone.utc)
-    ev = Event(day="d", category="NBA", time="00:00", title="Game", start=now - timedelta(minutes=10),
-               channels=(EventChannel("10", "A"), EventChannel("11", "B"), EventChannel("12", "C")))
+    now = datetime.now(UTC)
+    ev = Event(
+        day="d",
+        category="NBA",
+        time="00:00",
+        title="Game",
+        start=now - timedelta(minutes=10),
+        channels=(
+            EventChannel("10", "A"),
+            EventChannel("11", "B"),
+            EventChannel("12", "C"),
+        ),
+    )
     planner = SlotPlanner(EventSettings(slots=2))
     planner.set_events([ev], now)
     calls, failing, slow, blocked = [], set(), set(), set()
@@ -48,8 +64,13 @@ def env(monkeypatch):
     monkeypatch.setattr(backend, "_slot_streams", {})
     monkeypatch.setattr(backend, "_slot_fetches", {})
     monkeypatch.setattr(backend.step_daddy, "stream", fake_stream)
-    return types.SimpleNamespace(client=TestClient(backend.fastapi_app), calls=calls,
-                                 failing=failing, slow=slow, blocked=blocked)
+    return types.SimpleNamespace(
+        client=TestClient(backend.fastapi_app),
+        calls=calls,
+        failing=failing,
+        slow=slow,
+        blocked=blocked,
+    )
 
 
 def test_empty_and_out_of_range_slots_404(env):
@@ -72,7 +93,9 @@ def test_falls_back_and_prefers_last_working_channel(env):
 def test_switch_renumbers_playlist(env):
     assert "MEDIA-SEQUENCE:100" in env.client.get("/event/1.m3u8").text  # channel 10
     env.failing.add("10")
-    text = env.client.get("/event/1.m3u8").text  # falls back to 11, same upstream sequence
+    text = env.client.get(
+        "/event/1.m3u8"
+    ).text  # falls back to 11, same upstream sequence
     assert "MEDIA-SEQUENCE:101" in text and "#EXT-X-DISCONTINUITY\n" in text
 
 
@@ -91,7 +114,9 @@ def test_deadline_stops_trying_channels(env, monkeypatch):
     assert r.status_code == 502
     details = r.json()["details"]
     assert details[0] == "10: timed out"
-    assert all(re.match(r"1[12]: skipped", d) for d in details[1:]) and len(details) == 2
+    assert (
+        all(re.match(r"1[12]: skipped", d) for d in details[1:]) and len(details) == 2
+    )
     assert env.calls == ["10"]
     # the hung channel goes to the back, so the next refresh reaches 11
     env.calls.clear()
@@ -116,7 +141,9 @@ def test_failed_channel_goes_to_the_back(env):
     env.failing.update({"11"})
     env.failing.discard("10")
     env.calls.clear()
-    r = env.client.get("/event/1.m3u8")  # 11 (last working) fails; 12 before recently failed 10
+    r = env.client.get(
+        "/event/1.m3u8"
+    )  # 11 (last working) fails; 12 before recently failed 10
     assert env.calls == ["11", "12"] and "http://x/12/100.ts" in r.text
 
 
@@ -124,11 +151,14 @@ def test_dlhd_block_stops_fallback_with_503(env):
     env.blocked.add("10")
     r = env.client.get("/event/1.m3u8")
     assert r.status_code == 503 and r.headers["retry-after"] == "120"
-    assert env.calls == ["10"]  # the other channels share the block, so they aren't tried
+    assert env.calls == [
+        "10"
+    ]  # the other channels share the block, so they aren't tried
     env.blocked.clear()
     env.calls.clear()
     env.client.get("/event/1.m3u8")
     assert env.calls == ["10"]  # not marked as failed: still tried first
+
 
 def test_deadline_cut_short_channel_is_not_blamed(env, monkeypatch):
     # 10 fails slowly, using most of the deadline; 11 is healthy but gets the
@@ -157,6 +187,8 @@ def test_deadline_cut_short_channel_is_not_blamed(env, monkeypatch):
     r = env.client.get("/event/1.m3u8")
     assert r.status_code == 200 and "http://x/11/100.ts" in r.text
     assert env.calls == ["11"]  # 11 first now; 10, which really failed, is at the back
+
+
 def test_concurrent_viewers_share_one_fetch(env, monkeypatch):
     # Overlapping requests for a slot share the fetch in progress: one upstream
     # request, one state update, the same playlist for everyone (no stale
@@ -198,7 +230,10 @@ def test_next_request_after_a_fetch_starts_a_new_one(env, monkeypatch):
 
     first, second = asyncio.run(two_refreshes())
     assert fetches == ["10", "10"]
-    assert "MEDIA-SEQUENCE:101" in first.body.decode() and "MEDIA-SEQUENCE:102" in second.body.decode()
+    assert (
+        "MEDIA-SEQUENCE:101" in first.body.decode()
+        and "MEDIA-SEQUENCE:102" in second.body.decode()
+    )
 
 
 def test_viewer_disconnect_does_not_cancel_shared_fetch(env, monkeypatch):
@@ -224,13 +259,25 @@ def test_event_switch_during_fetch_starts_a_new_one(env, monkeypatch):
     # must not wait for (and get) E1; the late E1 fetch must not move the slot
     # back, and its viewers get E2's playlist.
     from StepDaddyLiveHD.events import Assignment
-    now = datetime.now(timezone.utc)
+
+    now = datetime.now(UTC)
     e1 = backend.slot_planner.current(1, now).event
-    e2 = Event(day="d", category="NFL", time="00:00", title="Next", start=now,
-               channels=(EventChannel("20", "Z"),))
+    e2 = Event(
+        day="d",
+        category="NFL",
+        time="00:00",
+        title="Next",
+        start=now,
+        channels=(EventChannel("20", "Z"),),
+    )
     current = {"ev": e1}
-    monkeypatch.setattr(backend.slot_planner, "resolve",
-                        lambda slot, when: Assignment(slot, current["ev"], now, now + timedelta(hours=3)))
+    monkeypatch.setattr(
+        backend.slot_planner,
+        "resolve",
+        lambda slot, when: Assignment(
+            slot, current["ev"], now, now + timedelta(hours=3)
+        ),
+    )
     fetches = []
 
     async def stream(channel_id):

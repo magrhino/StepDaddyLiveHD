@@ -7,15 +7,16 @@ is carrying.
 
 Kept free of reflex/rxconfig imports so it can be unit tested on its own.
 """
+
 from __future__ import annotations
 
 import html
 import logging
 import os
 import re
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timedelta, timezone
-from typing import Iterable, Mapping
+from datetime import UTC, datetime, timedelta
 from xml.sax.saxutils import escape, quoteattr
 
 logger = logging.getLogger(__name__)
@@ -23,7 +24,7 @@ logger = logging.getLogger(__name__)
 # DLHD labels its times "Schedule Time UK GMT". They are treated as UTC.
 # Unverified: whether DLHD shifts to BST (UTC+1) in summer. If it does, this
 # should become ZoneInfo("Europe/London").
-SCHEDULE_TZ = timezone.utc
+SCHEDULE_TZ = UTC
 
 EVENT_GROUP = "DLHD Events"
 
@@ -66,12 +67,14 @@ _EVENT_SPLIT = re.compile(r'<div class="schedule__event"')
 _CAT_NAME = re.compile(r'<div class="card__meta"[^>]*>(.*?)</div>', re.S)
 _TIME = re.compile(r'class="schedule__time"[^>]*data-time="(\d{1,2}):(\d{2})"')
 _TITLE = re.compile(r'class="schedule__eventTitle"[^>]*>(.*?)</span>', re.S)
-_LINK = re.compile(r'<a\b([^>]*)>(.*?)</a>', re.S)
+_LINK = re.compile(r"<a\b([^>]*)>(.*?)</a>", re.S)
 _HREF = re.compile(r'\bhref="([^"]*)"')
 # /watch.php?id=10, /stream/stream-10.php, ... but not /watchextra.php (other player).
 _CHANNEL_ID = re.compile(r'(?:/watch\.php\?(?:[^"]*&)?id=|stream-)(\d+)')
-_DAY_DATE = re.compile(r'(\d{1,2})(?:st|nd|rd|th)?\s+([A-Za-z]{3})[A-Za-z]*\.?\s+(\d{4})')
-_TAGS = re.compile(r'<[^>]+>')
+_DAY_DATE = re.compile(
+    r"(\d{1,2})(?:st|nd|rd|th)?\s+([A-Za-z]{3})[A-Za-z]*\.?\s+(\d{4})"
+)
+_TAGS = re.compile(r"<[^>]+>")
 # A drop bigger than this between consecutive event times in one category is a
 # rollover past midnight; smaller dips (19:15 then 19:00) are just listing order.
 _ROLLOVER_MINUTES = 6 * 60
@@ -80,8 +83,26 @@ _ROLLOVER_MINUTES = 6 * 60
 # listed day. DLHD gives no end times; 3h matches the default event duration.
 _NIGHT_END_HOUR = 6
 _NIGHT_GRACE = timedelta(hours=3)
-_MONTHS = {m: i for i, m in enumerate(
-    ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"], start=1)}
+_MONTHS = {
+    m: i
+    for i, m in enumerate(
+        [
+            "jan",
+            "feb",
+            "mar",
+            "apr",
+            "may",
+            "jun",
+            "jul",
+            "aug",
+            "sep",
+            "oct",
+            "nov",
+            "dec",
+        ],
+        start=1,
+    )
+}
 
 
 def _text(fragment: str) -> str:
@@ -101,7 +122,15 @@ def _parse_day(title: str) -> datetime | None:
         return None
 
 
-_WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+_WEEKDAYS = [
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+    "Sunday",
+]
 
 
 def _day_title(dt: datetime) -> str:
@@ -125,7 +154,9 @@ def _parse_channels(fragment: str) -> tuple[EventChannel, ...]:
         if channel_id == "0" or channel_id in seen:
             continue
         seen.add(channel_id)
-        channels.append(EventChannel(id=channel_id, name=_text(body) or f"CH-{channel_id}"))
+        channels.append(
+            EventChannel(id=channel_id, name=_text(body) or f"CH-{channel_id}")
+        )
     return tuple(channels)
 
 
@@ -141,14 +172,16 @@ def parse_schedule(page: str, now: datetime | None = None) -> list[Event]:
     if start < 0:
         raise ScheduleParseError('schedule container (id="schedule") not found')
     end = page.find("</section>", start)
-    main = page[start:end if end >= 0 else len(page)]
+    main = page[start : end if end >= 0 else len(page)]
 
     events: list[Event] = []
     for day_chunk in _DAY_SPLIT.split(main)[1:]:
         day_title = _text(day_chunk.split("</div>", 1)[0])
         day_date = _parse_day(day_title)
         if day_date is None:
-            logger.warning("Skipping schedule day with unparseable title: %r", day_title)
+            logger.warning(
+                "Skipping schedule day with unparseable title: %r", day_title
+            )
             continue
         for cat_chunk in _CAT_SPLIT.split(day_chunk)[1:]:
             cat = _CAT_NAME.search(cat_chunk)
@@ -167,24 +200,36 @@ def parse_schedule(page: str, now: datetime | None = None) -> list[Event]:
                 if hour > 23 or minute > 59:
                     continue
                 minutes = hour * 60 + minute
-                if prev_minutes is not None and prev_minutes - minutes > _ROLLOVER_MINUTES:
+                if (
+                    prev_minutes is not None
+                    and prev_minutes - minutes > _ROLLOVER_MINUTES
+                ):
                     day_offset += 1
                 prev_minutes = minutes
-                cat_events.append(Event(
-                    day=day_title,
-                    category=category,
-                    time=f"{hour:02d}:{minute:02d}",
-                    title=_text(title.group(1)),
-                    start=day_date.replace(hour=hour, minute=minute) + timedelta(days=day_offset),
-                    channels=_parse_channels(ev_chunk),
-                ))
+                cat_events.append(
+                    Event(
+                        day=day_title,
+                        category=category,
+                        time=f"{hour:02d}:{minute:02d}",
+                        title=_text(title.group(1)),
+                        start=day_date.replace(hour=hour, minute=minute)
+                        + timedelta(days=day_offset),
+                        channels=_parse_channels(ev_chunk),
+                    )
+                )
             # A category listed only in the small hours (NBA "00:00 ... 03:30")
             # has no earlier event to roll over from. If even its last event
             # would be over on the listed day, the times mean the coming night.
-            if (now is not None and cat_events and day_offset == 0
-                    and all(e.start.hour < _NIGHT_END_HOUR for e in cat_events)
-                    and cat_events[-1].start + _NIGHT_GRACE <= now):
-                cat_events = [replace(e, start=e.start + timedelta(days=1)) for e in cat_events]
+            if (
+                now is not None
+                and cat_events
+                and day_offset == 0
+                and all(e.start.hour < _NIGHT_END_HOUR for e in cat_events)
+                and cat_events[-1].start + _NIGHT_GRACE <= now
+            ):
+                cat_events = [
+                    replace(e, start=e.start + timedelta(days=1)) for e in cat_events
+                ]
             events.extend(cat_events)
     if not events:
         raise ScheduleParseError("no events found in schedule")
@@ -206,17 +251,22 @@ def legacy_schedule(events: Iterable[Event]) -> dict:
         if listed is not None and listed.date() != ev.start.date():
             # Listed after midnight under the previous day's title.
             day = titles.get(ev.start.date()) or _day_title(ev.start)
-        days.setdefault(day, {}).setdefault(ev.category, []).append({
-            "event": ev.title,
-            "time": ev.time,
-            "channels": [{"channel_name": c.name, "channel_id": c.id} for c in ev.channels],
-        })
+        days.setdefault(day, {}).setdefault(ev.category, []).append(
+            {
+                "event": ev.title,
+                "time": ev.time,
+                "channels": [
+                    {"channel_name": c.name, "channel_id": c.id} for c in ev.channels
+                ],
+            }
+        )
     return days
 
 
 # ---------------------------------------------------------------------------
 # Settings
 # ---------------------------------------------------------------------------
+
 
 def _regex(value: str | None, name: str) -> re.Pattern | None:
     if not value:
@@ -237,14 +287,20 @@ class EventSettings:
     # Searched (case-insensitive) in "<category>: <title>".
     include: re.Pattern | None = None
     # "Upcoming Events" lists far-future events under today's date.
-    exclude: re.Pattern | None = field(default_factory=lambda: re.compile(r"^Upcoming Events:", re.I))
+    exclude: re.Pattern | None = field(
+        default_factory=lambda: re.compile(r"^Upcoming Events:", re.I)
+    )
     duration: timedelta = timedelta(hours=3)  # DLHD gives no end times
     lead: timedelta = timedelta(minutes=15)  # slot goes live this long before kickoff
-    hold: timedelta = timedelta(minutes=2)  # a slot fetched this recently counts as watched
-    max_overtime: timedelta = timedelta(hours=2)  # how long a watched event may outrun its end
+    hold: timedelta = timedelta(
+        minutes=2
+    )  # a slot fetched this recently counts as watched
+    max_overtime: timedelta = timedelta(
+        hours=2
+    )  # how long a watched event may outrun its end
 
     @classmethod
-    def from_env(cls, env: Mapping[str, str] = os.environ) -> "EventSettings":
+    def from_env(cls, env: Mapping[str, str] = os.environ) -> EventSettings:
         s = cls()
         if env.get("EVENT_SLOTS"):
             s.slots = int(env["EVENT_SLOTS"])
@@ -260,15 +316,20 @@ class EventSettings:
         return s
 
     def in_guide(self, ev: Event) -> bool:
-        return bool(ev.channels) and not (self.exclude and self.exclude.search(ev.label))
+        return bool(ev.channels) and not (
+            self.exclude and self.exclude.search(ev.label)
+        )
 
     def in_slots(self, ev: Event) -> bool:
-        return self.in_guide(ev) and (self.include is None or bool(self.include.search(ev.label)))
+        return self.in_guide(ev) and (
+            self.include is None or bool(self.include.search(ev.label))
+        )
 
 
 # ---------------------------------------------------------------------------
 # Event slots
 # ---------------------------------------------------------------------------
+
 
 @dataclass(frozen=True)
 class Assignment:
@@ -332,12 +393,19 @@ class SlotPlanner:
         for slot in range(1, s.slots + 1):
             serving = self._serving.get(slot)
             # Cap against the nominal end; serving.end itself grows while held.
-            if (serving and self._watched(slot, now)
-                    and now < serving.event.start + s.duration + s.max_overtime):
+            if (
+                serving
+                and self._watched(slot, now)
+                and now < serving.event.start + s.duration + s.max_overtime
+            ):
                 # Hold runs from the last viewer request, not from this replan
                 # (replans also come from /epg.xml and schedule refreshes).
-                pins[slot] = Assignment(slot, serving.event, serving.start,
-                                        max(serving.end, self._last_access[slot] + s.hold))
+                pins[slot] = Assignment(
+                    slot,
+                    serving.event,
+                    serving.start,
+                    max(serving.end, self._last_access[slot] + s.hold),
+                )
                 continue
             for a in self._plan.get(slot, []):
                 if a.start <= now < a.end:
@@ -348,11 +416,18 @@ class SlotPlanner:
     def _restart_pins(self, now: datetime) -> dict[int, Assignment]:
         """Slots for the live events, as planned from the start of the schedule."""
         s = self.settings
-        busy_until: dict[int, datetime | None] = {slot: None for slot in range(1, s.slots + 1)}
+        busy_until: dict[int, datetime | None] = dict.fromkeys(range(1, s.slots + 1))
         pins: dict[int, Assignment] = {}
         for ev in self._events:
             start, end = ev.start - s.lead, ev.start + s.duration
-            slot = next((n for n in busy_until if busy_until[n] is None or busy_until[n] <= start), None)
+            slot = next(
+                (
+                    n
+                    for n in busy_until
+                    if busy_until[n] is None or busy_until[n] <= start
+                ),
+                None,
+            )
             if slot is None:
                 continue
             busy_until[slot] = end
@@ -366,7 +441,8 @@ class SlotPlanner:
         pins = self._pins(now) if any(self._plan.values()) else self._restart_pins(now)
         pinned = {a.event.key for a in pins.values()}
         plan: dict[int, list[Assignment]] = {
-            slot: [pins[slot]] if slot in pins else [] for slot in range(1, s.slots + 1)}
+            slot: [pins[slot]] if slot in pins else [] for slot in range(1, s.slots + 1)
+        }
         busy_until = {slot: (pins[slot].end if slot in pins else None) for slot in plan}
         overflow: list[Event] = []
         for ev in self._events:
@@ -375,7 +451,10 @@ class SlotPlanner:
             start, end = ev.start - s.lead, ev.start + s.duration
             if end <= now:
                 continue
-            slot = next((n for n in plan if busy_until[n] is None or busy_until[n] <= start), None)
+            slot = next(
+                (n for n in plan if busy_until[n] is None or busy_until[n] <= start),
+                None,
+            )
             if slot is None:
                 overflow.append(ev)
                 continue
@@ -391,7 +470,9 @@ class SlotPlanner:
 
     def current(self, slot: int, now: datetime) -> Assignment | None:
         self._maybe_replan(now)
-        return next((a for a in self._plan.get(slot, []) if a.start <= now < a.end), None)
+        return next(
+            (a for a in self._plan.get(slot, []) if a.start <= now < a.end), None
+        )
 
     def resolve(self, slot: int, now: datetime) -> Assignment | None:
         """Assignment a viewer of ``slot`` should get now; records the slot as watched."""
@@ -431,6 +512,7 @@ class SlotStream:
     It also orders an event's channels for the next request: the channel that
     last worked first, channels that failed recently last.
     """
+
     FAILURE_TTL = 300.0  # seconds a failed channel stays at the back
 
     source: tuple[str, str] | None = None  # (event key, DLHD channel id)
@@ -442,10 +524,16 @@ class SlotStream:
     failed: dict[str, float] = field(default_factory=dict)  # channel id -> failure time
 
     def order(self, event_key: str, channel_ids: list[str], now: float) -> list[str]:
-        self.failed = {c: t for c, t in self.failed.items() if now - t < self.FAILURE_TTL}
-        preferred = self.source[1] if self.source and self.source[0] == event_key else None
-        return sorted(channel_ids, key=lambda c: (
-            c in self.failed, c != preferred, self.failed.get(c, 0.0)))
+        self.failed = {
+            c: t for c, t in self.failed.items() if now - t < self.FAILURE_TTL
+        }
+        preferred = (
+            self.source[1] if self.source and self.source[0] == event_key else None
+        )
+        return sorted(
+            channel_ids,
+            key=lambda c: (c in self.failed, c != preferred, self.failed.get(c, 0.0)),
+        )
 
     def record_failure(self, channel_id: str, now: float) -> None:
         self.failed[channel_id] = now
@@ -457,8 +545,11 @@ class SlotStream:
         upstream = int(m.group(1))
         lines = playlist.split("\n")
         count = sum(1 for line in lines if line and not line.startswith("#"))
-        restarted = (source == self.source and self.last_upstream is not None
-                     and upstream < self.last_upstream)
+        restarted = (
+            source == self.source
+            and self.last_upstream is not None
+            and upstream < self.last_upstream
+        )
         self.last_upstream = upstream
         self.failed.pop(source[1], None)
         if source != self.source or restarted:
@@ -495,7 +586,9 @@ class SlotStream:
         return "\n".join(out)
 
 
-def slots_needed(events: Iterable[Event], settings: EventSettings, now: datetime) -> int:
+def slots_needed(
+    events: Iterable[Event], settings: EventSettings, now: datetime
+) -> int:
     """Slots that would fit every remaining event (ignoring held overtime), for logging."""
     planner = SlotPlanner(replace(settings, slots=MAX_SLOTS))
     planner.set_events(events, now)
@@ -505,9 +598,11 @@ def slots_needed(events: Iterable[Event], settings: EventSettings, now: datetime
 def slots_playlist(api_url: str, settings: EventSettings) -> str:
     data = "#EXTM3U\n"
     for slot in range(1, settings.slots + 1):
-        data += (f'#EXTINF:-1 tvg-id="{slot_tvg_id(slot)}" tvg-name="{slot_name(slot)}" '
-                 f'group-title="{EVENT_GROUP}",{slot_name(slot)}\n'
-                 f"{api_url}/event/{slot}.m3u8\n")
+        data += (
+            f'#EXTINF:-1 tvg-id="{slot_tvg_id(slot)}" tvg-name="{slot_name(slot)}" '
+            f'group-title="{EVENT_GROUP}",{slot_name(slot)}\n'
+            f"{api_url}/event/{slot}.m3u8\n"
+        )
     return data
 
 
@@ -515,29 +610,38 @@ def slots_playlist(api_url: str, settings: EventSettings) -> str:
 # XMLTV
 # ---------------------------------------------------------------------------
 
+
 def channel_tvg_id(channel_id: str) -> str:
     return f"dlhd-{channel_id}"
 
 
 def _xmltv_time(dt: datetime) -> str:
-    return dt.astimezone(timezone.utc).strftime("%Y%m%d%H%M%S +0000")
+    return dt.astimezone(UTC).strftime("%Y%m%d%H%M%S +0000")
 
 
 def _programme(channel: str, start: datetime, stop: datetime, ev: Event) -> str:
-    desc = f"{ev.category}. DLHD: " + ", ".join(f"{c.name} ({c.id})" for c in ev.channels)
-    return (f"  <programme start={quoteattr(_xmltv_time(start))} stop={quoteattr(_xmltv_time(stop))} "
-            f"channel={quoteattr(channel)}>\n"
-            f"    <title>{escape(ev.title)}</title>\n"
-            f"    <desc>{escape(desc)}</desc>\n"
-            f"    <category>{escape(ev.category)}</category>\n"
-            # Every DLHD schedule category is a sport; clients such as Jellyfin
-            # only file programmes under Sports on an exact category match.
-            f"    <category>Sports</category>\n"
-            f"  </programme>\n")
+    desc = f"{ev.category}. DLHD: " + ", ".join(
+        f"{c.name} ({c.id})" for c in ev.channels
+    )
+    return (
+        f"  <programme start={quoteattr(_xmltv_time(start))} stop={quoteattr(_xmltv_time(stop))} "
+        f"channel={quoteattr(channel)}>\n"
+        f"    <title>{escape(ev.title)}</title>\n"
+        f"    <desc>{escape(desc)}</desc>\n"
+        f"    <category>{escape(ev.category)}</category>\n"
+        # Every DLHD schedule category is a sport; clients such as Jellyfin
+        # only file programmes under Sports on an exact category match.
+        f"    <category>Sports</category>\n"
+        f"  </programme>\n"
+    )
 
 
-def guide_xmltv(events: Iterable[Event], channel_names: Mapping[str, str],
-                settings: EventSettings, assignments: Iterable[Assignment]) -> str:
+def guide_xmltv(
+    events: Iterable[Event],
+    channel_names: Mapping[str, str],
+    settings: EventSettings,
+    assignments: Iterable[Assignment],
+) -> str:
     """XMLTV for DLHD channel ids ("dlhd-<id>") plus the event slots ("dlhd-event-NN").
 
     DLHD often lists one channel for several overlapping events, so each
@@ -552,24 +656,32 @@ def guide_xmltv(events: Iterable[Event], channel_names: Mapping[str, str],
             per_channel.setdefault(c.id, []).append(ev)
             names.setdefault(c.id, channel_names.get(c.id) or c.name)
 
-    out = ['<?xml version="1.0" encoding="UTF-8"?>\n',
-           '<tv generator-info-name="StepDaddyLiveHD">\n']
+    out = [
+        '<?xml version="1.0" encoding="UTF-8"?>\n',
+        '<tv generator-info-name="StepDaddyLiveHD">\n',
+    ]
     for channel_id in sorted(per_channel, key=int):
-        out.append(f"  <channel id={quoteattr(channel_tvg_id(channel_id))}>"
-                   f"<display-name>{escape(names[channel_id])}</display-name></channel>\n")
+        out.append(
+            f"  <channel id={quoteattr(channel_tvg_id(channel_id))}>"
+            f"<display-name>{escape(names[channel_id])}</display-name></channel>\n"
+        )
     for slot in range(1, settings.slots + 1):
-        out.append(f"  <channel id={quoteattr(slot_tvg_id(slot))}>"
-                   f"<display-name>{escape(slot_name(slot))}</display-name></channel>\n")
+        out.append(
+            f"  <channel id={quoteattr(slot_tvg_id(slot))}>"
+            f"<display-name>{escape(slot_name(slot))}</display-name></channel>\n"
+        )
 
     for channel_id in sorted(per_channel, key=int):
         evs = sorted(per_channel[channel_id], key=lambda e: (e.start, e.title))
         for i, ev in enumerate(evs):
             stop = ev.start + settings.duration
-            nxt = next((e.start for e in evs[i + 1:] if e.start > ev.start), None)
+            nxt = next((e.start for e in evs[i + 1 :] if e.start > ev.start), None)
             if nxt is not None and nxt < stop:
                 stop = nxt
             out.append(_programme(channel_tvg_id(channel_id), ev.start, stop, ev))
     for a in assignments:
-        out.append(_programme(slot_tvg_id(a.slot), max(a.event.start, a.start), a.end, a.event))
+        out.append(
+            _programme(slot_tvg_id(a.slot), max(a.event.start, a.start), a.end, a.event)
+        )
     out.append("</tv>\n")
     return "".join(out)

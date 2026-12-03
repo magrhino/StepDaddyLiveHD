@@ -1,6 +1,6 @@
-import reflex as rx
 import os
 
+import reflex as rx
 
 proxy_content = os.environ.get("PROXY_CONTENT", "TRUE").upper() == "TRUE"
 socks5 = os.environ.get("SOCKS5", "")

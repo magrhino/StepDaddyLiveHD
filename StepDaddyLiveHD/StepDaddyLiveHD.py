@@ -1,17 +1,17 @@
 import reflex as rx
-import StepDaddyLiveHD.pages
-from typing import List
+
+import StepDaddyLiveHD.pages  # noqa: F401  imported for its @rx.page route registrations
 from StepDaddyLiveHD import backend
-from StepDaddyLiveHD.components import navbar, card
+from StepDaddyLiveHD.components import card, navbar
 from StepDaddyLiveHD.step_daddy import Channel
 
 
 class State(rx.State):
-    channels: List[Channel] = []
+    channels: list[Channel] = []
     search_query: str = ""
 
     @rx.var
-    def filtered_channels(self) -> List[Channel]:
+    def filtered_channels(self) -> list[Channel]:
         if not self.search_query:
             return self.channels
         return [ch for ch in self.channels if self.search_query.lower() in ch.name.lower()]

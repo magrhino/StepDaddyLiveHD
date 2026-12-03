@@ -1,19 +1,25 @@
-import os
 import asyncio
 import logging
-from datetime import datetime, timezone
-from StepDaddyLiveHD.step_daddy import StepDaddy, Channel, UpstreamBlocked
-from StepDaddyLiveHD.events import EventSettings, SlotPlanner, SlotStream, guide_xmltv, slots_needed, slots_playlist
-from rxconfig import config
-from fastapi import Response, status, FastAPI
-from fastapi.responses import JSONResponse, StreamingResponse, FileResponse
-from .utils import urlsafe_base64_decode
-from urllib.parse import quote, urlparse
+import os
 import random
-import curl_cffi.requests
-import logging
 import zlib
-from typing import Optional
+from datetime import UTC, datetime
+
+from fastapi import FastAPI, Response, status
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+
+from rxconfig import config
+from StepDaddyLiveHD.events import (
+    EventSettings,
+    SlotPlanner,
+    SlotStream,
+    guide_xmltv,
+    slots_needed,
+    slots_playlist,
+)
+from StepDaddyLiveHD.step_daddy import Channel, StepDaddy, UpstreamBlocked
+
+from .utils import urlsafe_base64_decode
 
 logger = logging.getLogger(__name__)
 
@@ -42,7 +48,7 @@ async def stream(channel_id: str):
             content=await step_daddy.stream(channel_id),
             media_type="application/vnd.apple.mpegurl",
             headers={
-                f"Content-Disposition": f"attachment; filename={channel_id}.m3u8"}
+                "Content-Disposition": f"attachment; filename={channel_id}.m3u8"}
         )
     except IndexError:
         return JSONResponse(content={"error": "Stream not found"}, status_code=status.HTTP_404_NOT_FOUND)
@@ -114,7 +120,7 @@ def paeth(a: int, b: int, c: int) -> int:
 # Container probes
 # --------------------------------------------------------------------------
 
-def webp_exif_ts(data: bytes) -> Optional[bytes]:
+def webp_exif_ts(data: bytes) -> bytes | None:
     if len(data) < 0x10:
         return None
     if data[0:4] != b"RIFF" or data[8:12] != b"WEBP":
@@ -142,7 +148,7 @@ def webp_exif_ts(data: bytes) -> Optional[bytes]:
     return None
 
 
-def png_iend_ts(data: bytes) -> Optional[bytes]:
+def png_iend_ts(data: bytes) -> bytes | None:
     if len(data) < 0x10 or data[0] != 0x89 or data[1] != 0x50:  # '\\x89P'
         return None
 
@@ -168,7 +174,7 @@ def png_iend_ts(data: bytes) -> Optional[bytes]:
 # PNG decoding (pixel steganography path)
 # --------------------------------------------------------------------------
 
-def png_rgb(data: bytes) -> Optional[bytes]:
+def png_rgb(data: bytes) -> bytes | None:
     if len(data) < 8 or data[0] != 0x89 or data[1] != 0x50:
         return None
 
@@ -262,7 +268,7 @@ def png_rgb(data: bytes) -> Optional[bytes]:
     return bytes(out)
 
 
-def find_pixel(rgb: Optional[bytes]) -> int:
+def find_pixel(rgb: bytes | None) -> int:
     if not rgb or len(rgb) < 0x0C:
         return -1
     for i in range(len(rgb) - 7):
@@ -273,7 +279,7 @@ def find_pixel(rgb: Optional[bytes]) -> int:
     return -1
 
 
-def unwrap_pixels(data: bytes) -> Optional[bytes]:
+def unwrap_pixels(data: bytes) -> bytes | None:
     rgb = png_rgb(data)
     idx = find_pixel(rgb)
     if rgb is None or idx < 0 or idx + 12 > len(rgb):
@@ -478,7 +484,7 @@ async def get_schedule():
 # ---------------------------------------------------------------------------
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 async def update_schedule():

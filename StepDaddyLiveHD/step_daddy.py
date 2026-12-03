@@ -1,18 +1,20 @@
-import json
-import re
-from pydantic import BaseModel
-from urllib.parse import urlparse, urljoin, parse_qs
-from curl_cffi.requests import AsyncSession, RetryStrategy
-from typing import List
-from .utils import encrypt, decrypt, urlsafe_base64, custom_aes_decrypt
-from .events import Event, channel_tvg_id, legacy_schedule, parse_schedule
-from rxconfig import config
-import html
-import time
-import logging
 import asyncio
-from datetime import datetime, timezone
+import html
+import json
+import logging
+import re
+import time
+from datetime import UTC, datetime
+from urllib.parse import parse_qs, urljoin, urlparse
+
+from curl_cffi.requests import AsyncSession, RetryStrategy
 from playwright.async_api import async_playwright
+from pydantic import BaseModel
+
+from rxconfig import config
+
+from .events import Event, channel_tvg_id, legacy_schedule, parse_schedule
+from .utils import custom_aes_decrypt, decrypt, encrypt, urlsafe_base64
 
 logging.basicConfig(
     level=logging.INFO,
@@ -24,7 +26,7 @@ logger = logging.getLogger(__name__)
 class Channel(BaseModel):
     id: str
     name: str
-    tags: List[str]
+    tags: list[str]
     logo: str | None
 
 
@@ -99,11 +101,11 @@ class StepDaddy:
                 impersonate="chrome146", retry=strategy, allow_redirects="safe")
         self._base_url = "https://thedaddy.li"
         self.channels = []
-        self.events: List[Event] = []
+        self.events: list[Event] = []
         self._hide_nsfw = getattr(config, "hide_nsfw", True)
         self._nsfw_ids = set()  # ids of channels tagged #NSFW seen so far
         self._channels_loaded = False  # True once a channel list has been parsed
-        with open("StepDaddyLiveHD/meta.json", "r") as f:
+        with open("StepDaddyLiveHD/meta.json") as f:
             self._meta = json.load(f)
         self._cache = {}  # channel_id -> stream token/url cache, LRU ordered
         self._cache_size = 16
@@ -147,7 +149,7 @@ class StepDaddy:
                 url=channels_url,
                 headers=self._headers(),
             )
-            
+
             # Logic to update self._base_url if it hase moved to a new domain
             url_from_resp = urlparse(response.url)
             extracted_base_url = f"{
@@ -156,7 +158,7 @@ class StepDaddy:
                 logger.info(f"Updated baseUrl: {extracted_base_url}")
                 self._base_url = extracted_base_url
 
-            
+
             matches = re.findall(
                 r'<a class="card"\s+href="/watch\.php\?id=(\d+)"[^>]*>\s*<div class="card__title">(.*?)</div>',
                 response.text,
@@ -285,7 +287,7 @@ class StepDaddy:
                 # DLHD only issues a token for a URL carrying a Cloudflare
                 # Turnstile ticket, which a browser gets by loading the page.
                 playlist_token_url = await self._token_with_ticket(url, edge, channel_slug, source_url, cache)
-                
+
                 cache["source_url"] = source_url
                 m3u8_playlist_url = cache["m3u8_playlist_url"]
                 cache["playlist_token_url"] = playlist_token_url
@@ -509,7 +511,7 @@ class StepDaddy:
 
         cache["m3u8_playlist_url"] = m3u8_playlist_url
         cache["expiry"] = expiry
-        cache["aes_key"] = aes_key 
+        cache["aes_key"] = aes_key
 
 
     @staticmethod
@@ -533,7 +535,7 @@ class StepDaddy:
             url=f"{self._base_url}/", headers=self._headers(), timeout=30)
         if response.status_code != 200:
             raise Exception(f"Schedule page failed with code {response.status_code}")
-        self.events = parse_schedule(response.text, now=datetime.now(timezone.utc))
+        self.events = parse_schedule(response.text, now=datetime.now(UTC))
 
     async def schedule(self):
         if not self.events:

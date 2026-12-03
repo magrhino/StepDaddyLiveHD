@@ -1,8 +1,9 @@
-import os
-import re
 import base64
 import json
+import os
+import re
 import struct
+
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
 key_bytes = os.urandom(64)

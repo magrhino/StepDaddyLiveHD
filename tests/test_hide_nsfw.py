@@ -1,4 +1,5 @@
 """HIDE_NSFW: #NSFW channels are left out of the channel list and their streams are refused."""
+
 import asyncio
 import sys
 import types
@@ -8,26 +9,44 @@ import pytest
 try:
     import rxconfig  # noqa: F401  (real config when reflex is installed)
 except ImportError:
-    sys.modules["rxconfig"] = types.SimpleNamespace(config=types.SimpleNamespace(
-        api_url="http://localhost:3535", proxy_content=True, socks5="", hide_nsfw=True))
+    sys.modules["rxconfig"] = types.SimpleNamespace(
+        config=types.SimpleNamespace(
+            api_url="http://localhost:3535",
+            proxy_content=True,
+            socks5="",
+            hide_nsfw=True,
+        )
+    )
 
-from fastapi.testclient import TestClient  # noqa: E402
+from fastapi.testclient import TestClient
 
-from StepDaddyLiveHD import backend, step_daddy as step_daddy_module  # noqa: E402
-from StepDaddyLiveHD.step_daddy import StepDaddy  # noqa: E402
+from StepDaddyLiveHD import backend
+from StepDaddyLiveHD import step_daddy as step_daddy_module
+from StepDaddyLiveHD.step_daddy import StepDaddy
 
-CHANNELS = {"51": "ABC USA", "52": "Adult Swim", "501": "18+ (Player-01)", "502": "18+ (Player-02)"}
+CHANNELS = {
+    "51": "ABC USA",
+    "52": "Adult Swim",
+    "501": "18+ (Player-01)",
+    "502": "18+ (Player-02)",
+}
 NSFW_IDS = {"501", "502"}
 
 
 class Resp:
     def __init__(self, text):
-        self.status_code, self.text, self.url = 200, text, "https://thedaddy.li/24-7-channels.php"
+        self.status_code, self.text, self.url = (
+            200,
+            text,
+            "https://thedaddy.li/24-7-channels.php",
+        )
 
 
 class FakeSession:
     def __init__(self, page="cards"):
-        self.page = page  # "cards", "empty" (no channel cards, e.g. a block page) or "error"
+        self.page = (
+            page  # "cards", "empty" (no channel cards, e.g. a block page) or "error"
+        )
 
     async def get(self, url, headers=None, timeout=None):
         assert url.endswith("/24-7-channels.php"), url
@@ -35,9 +54,12 @@ class FakeSession:
             raise ConnectionError("listing unreachable")
         if self.page == "empty":
             return Resp("<html>blocked</html>")
-        return Resp("".join(
-            f'<a class="card" href="/watch.php?id={cid}">\n<div class="card__title">{name}</div></a>'
-            for cid, name in CHANNELS.items()))
+        return Resp(
+            "".join(
+                f'<a class="card" href="/watch.php?id={cid}">\n<div class="card__title">{name}</div></a>'
+                for cid, name in CHANNELS.items()
+            )
+        )
 
 
 def make(monkeypatch, hide, page="cards"):
@@ -92,7 +114,9 @@ def test_stream_route(monkeypatch, hide):
     assert streamed == (["52"] if hide else ["501", "52"])
 
 
-@pytest.mark.parametrize("page", [None, "error", "empty"])  # not loaded yet, load raised, no cards
+@pytest.mark.parametrize(
+    "page", [None, "error", "empty"]
+)  # not loaded yet, load raised, no cards
 def test_streams_refused_until_channel_list_loads(monkeypatch, page):
     sd = make(monkeypatch, hide=True, page=page or "cards")
     if page == "error":
@@ -187,7 +211,9 @@ def test_channel_reload_retries_soon_while_list_has_no_cards(monkeypatch, hide):
     assert 1700 <= sleeps[1] <= 2000
 
 
-@pytest.mark.parametrize("cid", ["501%3F", "501.php%3F", "501%23", "0501", "501%20", "501%C2%B2"])  # last: "501²", isdigit() but not int()-able
+@pytest.mark.parametrize(
+    "cid", ["501%3F", "501.php%3F", "501%23", "0501", "501%20", "501%C2%B2"]
+)  # last: "501²", isdigit() but not int()-able
 def test_padded_hidden_ids_are_refused(monkeypatch, cid):
     client, streamed = route_client(monkeypatch, loaded(monkeypatch, hide=True))
     assert client.get(f"/stream/{cid}.m3u8").status_code == 404
