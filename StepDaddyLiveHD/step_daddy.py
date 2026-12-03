@@ -14,7 +14,14 @@ from pydantic import BaseModel
 from rxconfig import config
 
 from .events import Event, channel_tvg_id, legacy_schedule, parse_schedule
-from .utils import custom_aes_decrypt, decrypt, decrypt_url, encrypt, urlsafe_base64
+from .utils import (
+    custom_aes_decrypt,
+    decrypt,
+    decrypt_url,
+    encrypt,
+    ensure_public_url,
+    urlsafe_base64,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -358,6 +365,7 @@ class StepDaddy:
     async def key(self, url: str, host: str):
         url = decrypt_url(url)
         host = decrypt(host)
+        await ensure_public_url(url)
         logger.info(f"Content_Key_Url: {_without_query(url)}")
         key_headers = self._headers(referer=f"{host}")
 

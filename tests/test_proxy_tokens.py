@@ -1,5 +1,6 @@
 """Proxy URL tokens in /key and /content URLs can't be forged or edited."""
 
+import asyncio
 import base64
 import sys
 import types
@@ -21,7 +22,13 @@ except ImportError:
 from fastapi.testclient import TestClient
 
 from StepDaddyLiveHD import backend
-from StepDaddyLiveHD.utils import InvalidToken, decrypt, decrypt_url, encrypt
+from StepDaddyLiveHD.utils import (
+    InvalidToken,
+    decrypt,
+    decrypt_url,
+    encrypt,
+    ensure_public_url,
+)
 
 SOURCE = "https://src.test/embed/stream-1.php"
 SEGMENT = "https://cdn.test/seg/0001.png"
@@ -139,6 +146,11 @@ def test_non_http_scheme_is_refused(url):
         "http://0x7f.1/",  # shorthand
         "http://127.1/",
         "http://LOCALHOST./",
+        "http://%31%32%37.0.0.1:2019/config/",  # curl percent-decodes hosts
+        "http://a.%6cocalhost/",
+        "http://\uff11\uff12\uff17.0.0.1/",  # full-width digits, IDNA-mapped
+        "http://[::127.0.0.1]/",  # IPv4-compatible IPv6
+        "http://cdn.test:99999/",  # bad port
         "http://user@cdn.test/seg",  # userinfo: parsers disagree on the host
         "http://cdn.test\\@127.0.0.1/",
         "http://cdn.test /seg",
@@ -164,6 +176,27 @@ def test_internal_url_is_refused(url):
 )
 def test_public_url_is_allowed(url):
     assert decrypt_url(encrypt(url)) == url
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://cloakbrowser.stepdaddy_default:9222/json/version",
+        "http://nas.lan/",
+        "https://rebound.example.com/key",
+        "https://v6.example.com/seg",
+        "https://unresolvable.example.com/seg",
+    ],
+)
+def test_name_resolving_to_internal_address_is_refused(url):
+    decrypt_url(encrypt(url))  # passes the syntax checks
+    with pytest.raises(InvalidToken):
+        asyncio.run(ensure_public_url(url))
+
+
+@pytest.mark.parametrize("url", [SEGMENT, KEY, "https://[2606:4700:4700::1111]/seg"])
+def test_name_resolving_to_public_address_is_allowed(url):
+    asyncio.run(ensure_public_url(url))
 
 
 # --------------------------------------------------------------------------
@@ -194,11 +227,13 @@ def bad_tokens():
         "forged": xor_forge(good, SOURCE, FORGE_TARGET),
         "file_scheme": encrypt("file:///etc/passwd"),
         "internal": encrypt("http://cloakbrowser:9222/json/version"),
+        "resolves_internal": encrypt("http://nas.lan/key"),
     }
 
 
 @pytest.mark.parametrize(
-    "kind", ["garbage", "tampered", "forged", "file_scheme", "internal"]
+    "kind",
+    ["garbage", "tampered", "forged", "file_scheme", "internal", "resolves_internal"],
 )
 def test_key_route_refuses_bad_url_token(client, kind):
     r = client.get(f"/key/{bad_tokens()[kind]}/{encrypt(SOURCE)}")
@@ -213,7 +248,8 @@ def test_key_route_refuses_bad_host_token(client, kind):
 
 
 @pytest.mark.parametrize(
-    "kind", ["garbage", "tampered", "forged", "file_scheme", "internal"]
+    "kind",
+    ["garbage", "tampered", "forged", "file_scheme", "internal", "resolves_internal"],
 )
 def test_content_route_refuses_bad_path_token(client, kind):
     r = client.get(f"/content/{bad_tokens()[kind]}/{encrypt(SOURCE)}.ts")

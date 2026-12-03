@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import binascii
 import hashlib
@@ -46,6 +47,18 @@ def decrypt(input_string: str):
 _LOCAL_SUFFIXES = (".localhost", ".local", ".localdomain", ".internal", ".home.arpa")
 
 
+def _is_public_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    if isinstance(ip, ipaddress.IPv6Address):
+        if ip.ipv4_mapped:
+            ip = ip.ipv4_mapped
+        elif ip in _IPV4_COMPATIBLE:  # deprecated ::a.b.c.d form
+            return False
+    return ip.is_global
+
+
+_IPV4_COMPATIBLE = ipaddress.ip_network("::/96")
+
+
 def _is_public_host(hostname: str | None) -> bool:
     """False for hosts that point into this container or the local network.
 
@@ -53,11 +66,12 @@ def _is_public_host(hostname: str | None) -> bool:
     compromised upstream could aim them at internal services (cloakbrowser's
     CDP port, Caddy's admin API). This rejects IP literals that aren't
     globally routable, in any form curl accepts (``0x7f.1`` is 127.0.0.1),
-    and single-label or local-only names such as ``cloakbrowser`` or
-    ``localhost``. A public DNS name that resolves to a private address is
-    not caught here.
+    single-label or local-only names such as ``cloakbrowser`` or
+    ``localhost``, and percent-encoded or non-ASCII hosts, which curl decodes
+    into something else. ensure_public_url() then checks what a name
+    resolves to.
     """
-    if not hostname:
+    if not hostname or "%" in hostname or not hostname.isascii():
         return False
     host = hostname.lower().rstrip(".")
     try:
@@ -68,9 +82,7 @@ def _is_public_host(hostname: str | None) -> bool:
         except OSError:
             ip = None
     if ip is not None:
-        if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
-            ip = ip.ipv4_mapped
-        return ip.is_global
+        return _is_public_ip(ip)
     if "." not in host or host == "localhost":
         return False
     return not host.endswith(_LOCAL_SUFFIXES)
@@ -88,6 +100,7 @@ def decrypt_url(input_string: str) -> str:
         scheme = parsed.scheme.lower()
         hostname = parsed.hostname
         has_userinfo = "@" in parsed.netloc
+        parsed.port  # noqa: B018  (raises ValueError for a bad port)
     except ValueError as e:
         raise InvalidToken("Proxy token is not a valid URL") from e
     if scheme not in ("http", "https"):
@@ -95,6 +108,29 @@ def decrypt_url(input_string: str) -> str:
     if has_userinfo or not _is_public_host(hostname):
         raise InvalidToken("Proxy token URL is not on a public host")
     return url
+
+
+async def _getaddrinfo(host: str, port: int):
+    return await asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_STREAM)
+
+
+async def ensure_public_url(url: str) -> None:
+    """Refuse a URL whose host resolves to a non-public address.
+
+    This catches names the syntax checks in decrypt_url() can't, such as a
+    Docker ``container.network`` name or a LAN name like ``nas.lan``. curl
+    resolves the name again when it connects (also with a socks5:// proxy),
+    so a host that changes its DNS answer in between isn't caught.
+    """
+    parsed = urlparse(url)
+    port = parsed.port or (443 if parsed.scheme.lower() == "https" else 80)
+    try:
+        infos = await _getaddrinfo(parsed.hostname, port)
+    except OSError as e:
+        raise InvalidToken("Proxy token host does not resolve") from e
+    for *_, sockaddr in infos:
+        if not _is_public_ip(ipaddress.ip_address(sockaddr[0])):
+            raise InvalidToken("Proxy token host resolves to a non-public address")
 
 
 def urlsafe_base64(input_string: str) -> str:
