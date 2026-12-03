@@ -126,7 +126,7 @@ async def ensure_public_url(url: str) -> None:
     port = parsed.port or (443 if parsed.scheme.lower() == "https" else 80)
     try:
         infos = await _getaddrinfo(parsed.hostname, port)
-    except OSError as e:
+    except (OSError, UnicodeError) as e:  # UnicodeError: IDNA rejects the name
         raise InvalidToken("Proxy token host does not resolve") from e
     for *_, sockaddr in infos:
         if not _is_public_ip(ipaddress.ip_address(sockaddr[0])):

@@ -23,6 +23,8 @@ def fake_dns(monkeypatch):
     """Resolve every name to a public address unless listed above."""
 
     async def getaddrinfo(host, port):
+        if host == "a..example.com":
+            raise UnicodeError("label empty or too long")
         if host == "unresolvable.example.com":
             raise socket.gaierror(socket.EAI_NONAME, "Name or service not known")
         address = INTERNAL_NAMES.get(host)

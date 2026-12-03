@@ -186,6 +186,7 @@ def test_public_url_is_allowed(url):
         "https://rebound.example.com/key",
         "https://v6.example.com/seg",
         "https://unresolvable.example.com/seg",
+        "https://a..example.com/seg",
     ],
 )
 def test_name_resolving_to_internal_address_is_refused(url):
