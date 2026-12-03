@@ -59,7 +59,7 @@ jobs:
           git push --force origin "$upstream_sha:refs/heads/$SYNC_BRANCH"
 
           # The sync branch has no ci.yml or tests (it's upstream's tree), so
-          # run ci.yml from master and have it test master + upstream's tip.
+          # run ci.yml from master and have it lint and test master + upstream's tip.
           # ci.yml reports the result as a commit status on upstream_sha,
           # which shows on the sync PR.
           gh workflow run ci.yml --ref "$BASE_BRANCH" -f merge_sha="$upstream_sha"
