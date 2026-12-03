@@ -100,12 +100,26 @@ TS_PACKET_SIZE = 0xBC  # 188 bytes
 # Decompression helpers
 # --------------------------------------------------------------------------
 
+# Decompressed segment data larger than this is refused (zip bomb guard).
+MAX_DECODED_BYTES = 32 * 1024 * 1024
+
+
+def bounded_decompress(data: bytes, wbits: int) -> bytes:
+    d = zlib.decompressobj(wbits)
+    out = d.decompress(data, MAX_DECODED_BYTES + 1)
+    if len(out) > MAX_DECODED_BYTES:
+        raise ValueError("Decompressed segment exceeds size limit")
+    if not d.eof:
+        raise zlib.error("incomplete or truncated stream")
+    return out
+
+
 def gunzip(data: bytes) -> bytes:
-    return zlib.decompress(bytes(data), 16 + zlib.MAX_WBITS)
+    return bounded_decompress(data, 16 + zlib.MAX_WBITS)
 
 
 def inflate_zlib(data: bytes) -> bytes:
-    return zlib.decompress(data)
+    return bounded_decompress(data, zlib.MAX_WBITS)
 
 
 def paeth(a: int, b: int, c: int) -> int:

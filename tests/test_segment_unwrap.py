@@ -274,6 +274,58 @@ def test_unwrap_now_accepts_bytearray():
 
 
 # --------------------------------------------------------------------------
+# Decompression output is bounded
+# --------------------------------------------------------------------------
+
+
+def test_bounded_decompress_matches_zlib_below_the_limit():
+    gz = gzip.compress(TS)
+    assert backend.gunzip(gz) == zlib.decompress(gz, 31) == TS
+    # Trailing bytes after the gzip member are ignored, as before.
+    assert backend.gunzip(gz + b"junk") == TS
+    assert backend.inflate_zlib(zlib.compress(TS)) == TS
+    for bad in [b"", gz[:-3], b"not gzip"]:
+        with pytest.raises(zlib.error):
+            backend.gunzip(bad)
+
+
+def test_bounded_decompress_limit_is_inclusive(monkeypatch):
+    monkeypatch.setattr(backend, "MAX_DECODED_BYTES", 100)
+    assert backend.gunzip(gzip.compress(b"a" * 100)) == b"a" * 100
+    with pytest.raises(ValueError, match="size limit"):
+        backend.gunzip(gzip.compress(b"a" * 101))
+    with pytest.raises(ValueError, match="size limit"):
+        backend.inflate_zlib(zlib.compress(b"a" * 101))
+
+
+BOMB = gzip.compress(b"\0" * (backend.MAX_DECODED_BYTES + 1))
+
+
+def test_gzip_bomb_after_marker_fails():
+    assert len(BOMB) < 100_000
+    data = junk(500) + backend.MAGIC_TS_GZ + BOMB
+    with pytest.raises(ValueError, match="size limit"):
+        backend.unwrap_segment(data)
+    with pytest.raises(ValueError, match="size limit"):
+        backend.unwrap_now(data)
+
+
+def test_png_idat_bomb_fails():
+    width = 8192
+    height = backend.MAX_DECODED_BYTES // (1 + width * 3) + 1
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    idat = zlib.compress(b"\0" * (height * (1 + width * 3)))
+    data = (
+        b"\x89PNG\r\n\x1a\n"
+        + png_chunk(b"IHDR", ihdr)
+        + png_chunk(b"IDAT", idat)
+        + png_chunk(b"IEND", b"")
+    )
+    with pytest.raises(ValueError, match="size limit"):
+        backend.unwrap_segment(data)
+
+
+# --------------------------------------------------------------------------
 # /content decodes off the event loop
 # --------------------------------------------------------------------------
 
@@ -328,6 +380,19 @@ def test_content_decode_failure_in_worker_thread_returns_502(monkeypatch):
         backend.step_daddy._session,
         "stream",
         lambda method, url, headers=None: FakeSegment(png(8, 8, junk(192))),
+    )
+    path = f"/content/{encrypt('https://cdn.test/s.png')}/{encrypt('https://src.test/1')}.ts"
+    r = TestClient(backend.fastapi_app).get(path)
+    assert r.status_code == 502
+    assert r.json() == {"error": "Unable to decode media segment"}
+
+
+def test_content_gzip_bomb_returns_502(monkeypatch):
+    body = junk(300) + backend.MAGIC_TS_GZ + BOMB
+    monkeypatch.setattr(
+        backend.step_daddy._session,
+        "stream",
+        lambda method, url, headers=None: FakeSegment(body),
     )
     path = f"/content/{encrypt('https://cdn.test/s.png')}/{encrypt('https://src.test/1')}.ts"
     r = TestClient(backend.fastapi_app).get(path)
