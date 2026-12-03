@@ -1,9 +1,11 @@
 import asyncio
+import hashlib
 import logging
 import os
 import random
 import zlib
 from datetime import UTC, datetime
+from urllib.parse import urlparse
 
 from fastapi import FastAPI, Response, status
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
@@ -55,7 +57,8 @@ async def stream(channel_id: str):
     except UpstreamBlocked as e:
         return _blocked_response(e)
     except Exception as e:
-        return JSONResponse(content={"error": str(e)}, status_code=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        logger.warning("Stream %s failed: %s", channel_id, e)
+        return JSONResponse(content={"error": "Stream failed"}, status_code=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
 def _blocked_response(e: UpstreamBlocked, **extra):
@@ -75,7 +78,8 @@ async def key(url: str, host: str):
     except UpstreamBlocked as e:
         return _blocked_response(e)
     except Exception as e:
-        return JSONResponse(content={"error": str(e)}, status_code=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        logger.warning("Key request failed: %s", e)
+        return JSONResponse(content={"error": "Key request failed"}, status_code=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 # --------------------------------------------------------------------------
 # Constants
@@ -406,10 +410,10 @@ async def content(path: str, host: str):
                 ts = unwrap_now(bytes(encoded))
 
             except Exception as exc:
+                logger.warning("Unable to decode media segment: %s", exc)
                 return JSONResponse(
                     content={
                         "error": "Unable to decode media segment",
-                        "details": str(exc),
                     },
                     status_code=502,
                 )
@@ -437,10 +441,10 @@ async def content(path: str, host: str):
                 },
             )
     except Exception as e:
+        logger.warning("Content proxying failed: %s", e)
         return JSONResponse(
             content={
                 "error": "An internal server error occurred during content proxying.",
-                "details": str(e)
             },
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR
         )
@@ -602,7 +606,8 @@ async def _serve_slot(slot: int, ev):
             slot_stream.record_failure(channel_id, loop.time())
             continue
         except Exception as e:
-            errors.append(f"{channel_id}: {e}")
+            logger.warning("Event slot %d (%s): channel %s failed: %s", slot, ev.label, channel_id, e)
+            errors.append(f"{channel_id}: failed")
             slot_stream.record_failure(channel_id, loop.time())
             continue
         current = _slot_fetches.get(slot)
@@ -621,10 +626,24 @@ async def _serve_slot(slot: int, ev):
                         status_code=status.HTTP_502_BAD_GATEWAY)
 
 
+# Only the logos in meta.json are fetched, so /logo can't be used to proxy any
+# URL. Each is cached under a name derived from its URL, never from the request.
+_LOGO_FILES = {
+    url: hashlib.sha256(url.encode()).hexdigest()[:32] + os.path.splitext(urlparse(url).path)[1]
+    for url in (meta.get("logo") for meta in step_daddy._meta.values())
+    if url
+}
+
+
 @fastapi_app.get("/logo/{logo}")
 async def logo(logo: str):
-    url = urlsafe_base64_decode(logo)
-    file = url.split("/")[-1]
+    try:
+        url = urlsafe_base64_decode(logo)
+    except ValueError:  # bad base64 or not UTF-8
+        url = None
+    file = _LOGO_FILES.get(url)
+    if file is None:
+        return JSONResponse(content={"error": "Logo not found"}, status_code=status.HTTP_404_NOT_FOUND)
     if not os.path.exists("./logo-cache"):
         os.makedirs("./logo-cache")
     if os.path.exists(f"./logo-cache/{file}"):
@@ -638,4 +657,5 @@ async def logo(logo: str):
         else:
             return JSONResponse(content={"error": "Logo not found"}, status_code=status.HTTP_404_NOT_FOUND)
     except Exception as e:
-        return JSONResponse(content={"error": str(e)}, status_code=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        logger.warning("Logo fetch failed for %s: %s", url, e)
+        return JSONResponse(content={"error": "Logo fetch failed"}, status_code=status.HTTP_500_INTERNAL_SERVER_ERROR)

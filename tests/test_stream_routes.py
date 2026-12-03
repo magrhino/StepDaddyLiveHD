@@ -107,3 +107,37 @@ def test_key_route_maps_block_to_503(client, monkeypatch):
     monkeypatch.setattr(backend.step_daddy, "key", blocked_key)
     r = client.get("/key/a/b")
     assert r.status_code == 503 and r.headers["retry-after"] == "60"
+
+
+SECRET = "https://edge.test/secret-token"
+
+
+def test_stream_error_details_are_logged_not_returned(client, monkeypatch, caplog):
+    async def failing_stream(channel_id):
+        raise Exception(f"Upstream m3u8 playlist request failed: {SECRET}")
+
+    monkeypatch.setattr(backend.step_daddy, "stream", failing_stream)
+    monkeypatch.setattr(backend.step_daddy, "_channels_loaded", True)
+    r = client.get("/stream/10.m3u8")
+    assert r.status_code == 500 and SECRET not in r.text
+    assert SECRET in caplog.text
+
+
+def test_key_error_details_are_logged_not_returned(client, monkeypatch, caplog):
+    async def failing_key(url, host):
+        raise Exception(SECRET)
+
+    monkeypatch.setattr(backend.step_daddy, "key", failing_key)
+    r = client.get("/key/a/b")
+    assert r.status_code == 500 and SECRET not in r.text
+    assert SECRET in caplog.text
+
+
+def test_content_error_details_are_logged_not_returned(client, monkeypatch, caplog):
+    def failing_stream(method, url, headers=None):
+        raise Exception(SECRET)
+
+    monkeypatch.setattr(backend.step_daddy._session, "stream", failing_stream)
+    r = client.get(content_path())
+    assert r.status_code == 500 and SECRET not in r.text
+    assert SECRET in caplog.text
