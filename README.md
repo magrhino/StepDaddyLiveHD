@@ -1,3 +1,5 @@
+> **About this fork:** this is a maintained fork of [Plaza4756/StepDaddyLiveHD](https://github.com/Plaza4756/StepDaddyLiveHD). It adds live-event channels and an XMLTV guide, and fixes several security issues, including server-side request forgery through `/logo` and the stream proxy URLs. It publishes its own image, `ghcr.io/magrhino/step-daddy-live-hd`. Issues and pull requests are welcome here. Thanks to Plaza4756 for the original project.
+
 # 🎉 Status
 ✅ Working fine. Report any issues.
 
@@ -16,6 +18,35 @@ A self-hosted IPTV proxy built with [Reflex](https://reflex.dev), enabling you t
 - **📄 Playlist Integration**: Download the `playlist.m3u8` and use it with Jellyfin or any IPTV client.
 - **⚙️ Customizable Hosting**: Host the application locally or deploy it via Docker with various configuration options.
 - **m3u8 Stream Extraction Caching**: Improves network latency from few seconds to sub 1 second. This is useful when running the container behind vpn e.g. gluetun
+- **🏟️ Live Events and TV Guide**: Each live event gets its own channel in `events.m3u8`, plus an XMLTV guide at `epg.xml` (see [Live events](#live-events)).
+
+---
+
+## ⚡ Quickstart
+
+You only need Docker with Compose. There's nothing to clone or build: the image is prebuilt for `linux/amd64`.
+
+```bash
+mkdir step-daddy-live-hd && cd step-daddy-live-hd
+curl -fsSLO https://raw.githubusercontent.com/magrhino/StepDaddyLiveHD/master/docker-compose.yml
+curl -fsSLO https://raw.githubusercontent.com/magrhino/StepDaddyLiveHD/master/.env
+```
+
+In `.env`, set `REFLEX_API_URL` to the address your devices will use, e.g. `http://192.168.1.50:3535`. Then start it:
+
+```bash
+docker compose up -d
+```
+
+Open `http://<server ip>:3535` in a browser. To use it from an IPTV app, add:
+
+- Channels: `http://<server ip>:3535/playlist.m3u8`
+- Live events: `http://<server ip>:3535/events.m3u8`
+- Guide (EPG): `http://<server ip>:3535/epg.xml`
+
+To update, run `docker compose pull && docker compose up -d` in the same folder.
+
+> 🔒 There is no login. Anyone who can reach the port can watch through your server, so keep it on your LAN or VPN, or put authentication in front of it.
 
 ---
 
@@ -26,7 +57,7 @@ A self-hosted IPTV proxy built with [Reflex](https://reflex.dev), enabling you t
 1. Make sure you have Docker and Docker Compose installed on your system.
 2. Clone the repository and navigate into the project directory:
    ```bash
-   git clone https://github.com/Plaza4756/StepDaddyLiveHD
+   git clone https://github.com/magrhino/StepDaddyLiveHD
    cd StepDaddyLiveHD
    ```
 3. Edit `.env` file as per your requirements. e.g. set `REFLEX_API_URL=http://<local ip>:3535`
@@ -64,7 +95,7 @@ To locally build the container image for developement:
 1. Install Python 🐍 (tested with version 3.13).
 2. Clone the repository and navigate into the project directory:
    ```bash
-   git clone https://github.com/Plaza4756/StepDaddyLiveHD
+   git clone https://github.com/magrhino/StepDaddyLiveHD
    cd StepDaddyLiveHD
    ```
 3. Create and activate a virtual environment:
@@ -148,6 +179,12 @@ Schedule times are labelled "UK GMT" by DLHD and treated as UTC.
 **Watch Page**
 <img alt="Watch Page" src="https://files.catbox.moe/974r9w.png">
 
+
+---
+
+## 🔒 Security
+
+The app has no authentication, so don't expose it to the internet without something in front of it. To report a vulnerability, use **Report a vulnerability** on this repository's Security tab rather than a public issue.
 
 ---
 

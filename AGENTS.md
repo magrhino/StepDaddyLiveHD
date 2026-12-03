@@ -47,6 +47,10 @@ sidecar (`CDP_HOST`), so tests are the normal way to verify changes.
   regularly. Keep edits there small and local, and don't reformat or reorder
   them: every unrelated line becomes a merge conflict. `ruff.toml`'s
   `[format] exclude` lists them.
+- Some upstream-owned lines point at this fork on purpose: the README's
+  fork notice, Quickstart, Security section and clone URLs, and the `image:`
+  line in `docker-compose.yml`. Keep the fork's version when an upstream merge
+  conflicts there.
 - **Fork-owned files**: `events.py`, `tests/`, `.github/`, `ruff.toml`,
   `AGENTS.md`. Change these freely.
 - `.github/workflows/upstream-sync.yml` opens an `upstream-sync` PR whenever
