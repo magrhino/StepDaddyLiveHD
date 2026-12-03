@@ -1,8 +1,10 @@
 import asyncio
+import contextlib
 import hashlib
 import logging
 import os
 import random
+import tempfile
 import zlib
 from datetime import UTC, datetime
 from urllib.parse import urlparse
@@ -650,6 +652,22 @@ _LOGO_FILES = {
 }
 
 
+def _write_logo(path: str, content: bytes):
+    # Write to a temp file and rename it into place, so a concurrent request
+    # or a crash mid-write never leaves a truncated logo at the final path.
+    os.makedirs("./logo-cache", exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir="./logo-cache", prefix=".tmp-")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(content)
+        os.chmod(tmp, 0o644)  # mkstemp creates 0600; keep the old mode
+        os.replace(tmp, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp)
+        raise
+
+
 @fastapi_app.get("/logo/{logo}")
 async def logo(logo: str):
     try:
@@ -659,15 +677,13 @@ async def logo(logo: str):
     file = _LOGO_FILES.get(url)
     if file is None:
         return JSONResponse(content={"error": "Logo not found"}, status_code=status.HTTP_404_NOT_FOUND)
-    if not os.path.exists("./logo-cache"):
-        os.makedirs("./logo-cache")
     if os.path.exists(f"./logo-cache/{file}"):
         return FileResponse(f"./logo-cache/{file}")
     try:
         response = await step_daddy._session.get(url, headers=step_daddy._headers())
-        if response.status_code == 200:
-            with open(f"./logo-cache/{file}", "wb") as f:
-                f.write(response.content)
+        content_type = response.headers.get("content-type", "").lower()
+        if response.status_code == 200 and content_type.startswith("image/"):
+            await asyncio.to_thread(_write_logo, f"./logo-cache/{file}", response.content)
             return FileResponse(f"./logo-cache/{file}")
         else:
             return JSONResponse(content={"error": "Logo not found"}, status_code=status.HTTP_404_NOT_FOUND)
