@@ -35,13 +35,13 @@ class ScheduleState(rx.State):
             for channel in channels:
                 try:
                     channel_list.append(ChannelItem(name=channel["channel_name"], id=channel["channel_id"]))
-                except:
+                except Exception:
                     continue
         elif isinstance(channels, dict):
             for channel_dic in channels:
                 try:
                     channel_list.append(ChannelItem(name=channels[channel_dic]["channel_name"], id=channels[channel_dic]["channel_id"]))
-                except:
+                except Exception:
                     continue
         return channel_list
 

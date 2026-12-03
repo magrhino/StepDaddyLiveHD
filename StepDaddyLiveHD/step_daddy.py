@@ -122,7 +122,7 @@ class StepDaddy:
         self._blocked_until = 0.0
         self._ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36"
 
-    def _headers(self, referer: str = None, origin: str = None):
+    def _headers(self, referer: str | None = None, origin: str | None = None):
         if referer is None:
             referer = self._base_url
         else:

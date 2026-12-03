@@ -460,7 +460,10 @@ def test_restart_keeps_live_events_in_their_slots():
         t += timedelta(minutes=5)
     restarted = planner(slots=4)
     restarted.set_events(events, at(8, 21, 15))
-    slots = lambda p: {a.event.title: a.slot for a in p.assignments(at(8, 21, 15))}
+
+    def slots(p):
+        return {a.event.title: a.slot for a in p.assignments(at(8, 21, 15))}
+
     assert slots(restarted) == slots(running)
     assert {"Y", "Z", "F"} <= set(slots(restarted))
     # Requests (e.g. /epg.xml) can replan before the schedule has loaded.
@@ -509,8 +512,9 @@ def test_slots_playlist():
 
 
 def test_guide_xmltv():
-    events = parse_schedule(FIXTURE) + [
-        ev("Overlap & co", at(8, 4), channels=("10",), category="NBA 🏀")
+    events = [
+        *parse_schedule(FIXTURE),
+        ev("Overlap & co", at(8, 4), channels=("10",), category="NBA 🏀"),
     ]
     settings = EventSettings(slots=1)
     p = SlotPlanner(settings)

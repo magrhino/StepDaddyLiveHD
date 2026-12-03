@@ -1,6 +1,7 @@
 """HIDE_NSFW: #NSFW channels are left out of the channel list and their streams are refused."""
 
 import asyncio
+import contextlib
 import sys
 import types
 
@@ -48,7 +49,7 @@ class FakeSession:
             page  # "cards", "empty" (no channel cards, e.g. a block page) or "error"
         )
 
-    async def get(self, url, headers=None, timeout=None):
+    async def get(self, url, headers=None, timeout=None):  # noqa: ASYNC109  mirrors AsyncSession.get
         assert url.endswith("/24-7-channels.php"), url
         if self.page == "error":
             raise ConnectionError("listing unreachable")
@@ -176,10 +177,8 @@ def test_channel_reload_retries_after_failure(monkeypatch):
 def test_hidden_ids_stay_refused_after_a_bad_reload(monkeypatch, page):
     sd = loaded(monkeypatch, hide=True)
     sd._session = FakeSession(page)
-    try:
+    with contextlib.suppress(ConnectionError):
         asyncio.run(sd.load_channels())
-    except ConnectionError:
-        pass
     client, streamed = route_client(monkeypatch, sd)
     assert client.get("/stream/501.m3u8").status_code == 404
     assert client.get("/stream/52.m3u8").status_code == 200

@@ -59,7 +59,7 @@ class FakeSession:
         self.tickets = set()  # tickets DLHD currently accepts
         self.posts = []
 
-    async def get(self, url, headers=None, timeout=None):
+    async def get(self, url, headers=None, timeout=None):  # noqa: ASYNC109  mirrors AsyncSession.get
         self.calls.append(url)
         if "/stream/stream-" in url:
             cid = url.rsplit("-", 1)[1].split(".")[0]
@@ -109,7 +109,7 @@ class FakeSession:
             )
         raise AssertionError(f"unexpected url {url}")
 
-    async def post(self, url, timeout=None):
+    async def post(self, url, timeout=None):  # noqa: ASYNC109  mirrors AsyncSession.post
         self.posts.append(url)
         return Resp()
 
@@ -173,7 +173,7 @@ def test_failed_token_refresh_rescrapes(sd):
     sd._session.ttl = 0  # token expires immediately, so the next hit refreshes
     asyncio.run(sd.stream("1"))
     sd._session.token_fail.add("1")
-    with pytest.raises(Exception):
+    with pytest.raises(Exception, match="Playlist token request failed"):
         asyncio.run(sd.stream("1"))  # refresh fails, rescrape's token also fails
     assert "1" not in sd._cache and scrapes(sd, "1") == 2
     sd._session.token_fail.clear()
@@ -298,11 +298,11 @@ def test_kept_ticket_survives_other_token_failures(sd):
     # Only a ticket rejection costs a browser pass; a failing edge doesn't.
     asyncio.run(sd.stream("1"))
     sd._session.m3u8_status["1"] = 404
-    with pytest.raises(Exception):
+    with pytest.raises(Exception, match="m3u8 playlist status code: 404"):
         asyncio.run(sd.stream("1"))  # drops the cache entry, keeps the ticket
     del sd._session.m3u8_status["1"]
     sd._session.token_fail.add("1")  # 403 without a ticket error
-    with pytest.raises(Exception):
+    with pytest.raises(Exception, match="Playlist token request failed"):
         asyncio.run(sd.stream("1"))
     sd._session.token_fail.clear()
     assert asyncio.run(sd.stream("1")).startswith("#EXTM3U")
@@ -521,7 +521,7 @@ def test_block_started_while_waiting_for_the_browser(sd):
             sd.stream("1"), sd.stream("2"), return_exceptions=True
         )
 
-    first, second = asyncio.run(two_channels())
+    _first, second = asyncio.run(two_channels())
     assert isinstance(second, UpstreamBlocked)
     assert sd.browser.passes == ["1"]  # channel 2 never loaded in the browser
 

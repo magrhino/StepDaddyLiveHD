@@ -31,6 +31,18 @@ ignore = [
     "E501", # line length: the formatter owns it
 ]
 
+# Narrow exceptions in upstream-owned files. Ignoring them here instead of
+# with inline noqa comments leaves upstream's lines untouched.
+[lint.per-file-ignores]
+# Reflex declares State vars and Component props as class attributes with
+# mutable defaults. ClassVar would stop them being vars.
+"StepDaddyLiveHD/StepDaddyLiveHD.py" = ["RUF012"]
+"StepDaddyLiveHD/components/media_player.py" = ["RUF012"]
+"StepDaddyLiveHD/pages/schedule.py" = ["RUF012"]
+# The /logo route caches logos with blocking os.path and open() calls.
+# Moving them off the event loop changes behavior, so it is left as is.
+"StepDaddyLiveHD/backend.py" = ["ASYNC230", "ASYNC240"]
+
 [format]
 # Upstream (Plaza4756/StepDaddyLiveHD) owns these files and the fork merges
 # upstream regularly. Reformatting them would conflict with every sync, so
