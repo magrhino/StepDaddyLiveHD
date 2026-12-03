@@ -98,7 +98,14 @@ def test_xor_known_plaintext_forgery_is_rejected(offset):
 
 
 @pytest.mark.parametrize(
-    "url", ["file:///etc/passwd", "ftp://files.test/x", "gopher://h.test/", "/rel"]
+    "url",
+    [
+        "file:///etc/passwd",
+        "ftp://files.test/x",
+        "gopher://h.test/",
+        "/rel",
+        "http://[x",  # urlparse raises ValueError
+    ],
 )
 def test_non_http_scheme_is_refused(url):
     token = encrypt(url)

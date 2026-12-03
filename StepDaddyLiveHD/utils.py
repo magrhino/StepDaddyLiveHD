@@ -45,7 +45,11 @@ def decrypt(input_string: str):
 def decrypt_url(input_string: str) -> str:
     """Decrypt a proxy token and allow only http(s) URLs."""
     url = decrypt(input_string)
-    if urlparse(url).scheme.lower() not in ("http", "https"):
+    try:
+        scheme = urlparse(url).scheme.lower()
+    except ValueError as e:
+        raise InvalidToken("Proxy token is not a valid URL") from e
+    if scheme not in ("http", "https"):
         raise InvalidToken("Proxy token is not an http(s) URL")
     return url
 
