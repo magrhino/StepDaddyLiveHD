@@ -99,11 +99,14 @@ def test_switch_renumbers_playlist(env):
     assert "MEDIA-SEQUENCE:101" in text and "#EXT-X-DISCONTINUITY\n" in text
 
 
-def test_all_channels_fail_502(env):
+def test_all_channels_fail_502(env, caplog):
     env.failing.update({"10", "11", "12"})
     r = env.client.get("/event/1.m3u8")
     assert r.status_code == 502
-    assert r.json()["details"] == ["10: down", "11: down", "12: down"]
+    # Exception text can carry upstream URLs, so it is logged, not returned.
+    assert r.json()["details"] == ["10: failed", "11: failed", "12: failed"]
+    assert "down" not in r.text
+    assert "channel 10 failed: down" in caplog.text
 
 
 def test_deadline_stops_trying_channels(env, monkeypatch):
@@ -180,7 +183,7 @@ def test_deadline_cut_short_channel_is_not_blamed(env, monkeypatch):
     monkeypatch.setattr(backend.step_daddy, "stream", stream)
     r = env.client.get("/event/1.m3u8")
     assert r.status_code == 502
-    assert r.json()["details"] == ["10: down", "11: cut short, 0.4s deadline reached"]
+    assert r.json()["details"] == ["10: failed", "11: cut short, 0.4s deadline reached"]
     env.calls.clear()
     r = env.client.get("/event/1.m3u8")
     assert r.status_code == 200 and "http://x/11/100.ts" in r.text
