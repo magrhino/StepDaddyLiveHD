@@ -13,6 +13,9 @@ on:
 permissions:
   contents: write
   pull-requests: write
+  # PRs and pushes made with GITHUB_TOKEN don't trigger other workflows, so
+  # the sync step dispatches ci.yml itself.
+  actions: write
 
 concurrency:
   group: upstream-sync
@@ -29,7 +32,7 @@ jobs:
     if: github.repository == 'magrhino/StepDaddyLiveHD'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ env.BASE_BRANCH }}
           fetch-depth: 0
@@ -42,6 +45,8 @@ jobs:
       - name: Open or update the sync PR
         env:
           GH_TOKEN: ${{ github.token }}
+          # With an "upstream" remote, gh would otherwise target Plaza4756.
+          GH_REPO: ${{ github.repository }}
         run: |
           upstream_sha=$(git rev-parse "upstream/$UPSTREAM_BRANCH")
           if git merge-base --is-ancestor "$upstream_sha" HEAD; then
@@ -52,6 +57,12 @@ jobs:
           # The sync branch is always exactly upstream's tip, so the PR shows
           # upstream's new commits and GitHub flags any conflicts with master.
           git push --force origin "$upstream_sha:refs/heads/$SYNC_BRANCH"
+
+          # The sync branch has no ci.yml or tests (it's upstream's tree), so
+          # run ci.yml from master and have it test master + upstream's tip.
+          # ci.yml reports the result as a commit status on upstream_sha,
+          # which shows on the sync PR.
+          gh workflow run ci.yml --ref "$BASE_BRANCH" -f merge_sha="$upstream_sha"
 
           existing=$(gh pr list --head "$SYNC_BRANCH" --base "$BASE_BRANCH" --state open --json number --jq '.[0].number')
           if [ -n "$existing" ]; then
