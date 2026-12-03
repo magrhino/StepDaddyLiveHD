@@ -1,31 +1,53 @@
 import base64
+import binascii
+import hashlib
+import hmac
 import json
 import os
 import re
 import struct
+from urllib.parse import urlparse
 
+from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-key_bytes = os.urandom(64)
+# Proxy URLs (/key, /content) carry the upstream URL in an authenticated
+# AES-GCM token, so clients can't forge or edit the URL the server fetches.
+# The nonce is derived from the plaintext (HMAC), so the same URL always gives
+# the same token, as before; GCM only needs distinct nonces for distinct URLs.
+_token_key = AESGCM.generate_key(bit_length=128)
+_nonce_key = os.urandom(32)
+
+
+class InvalidToken(ValueError):
+    """A proxy token that is malformed, tampered with or not for a web URL."""
 
 
 def encrypt(input_string: str):
     input_bytes = input_string.encode()
-    result = xor(input_bytes)
+    nonce = hmac.new(_nonce_key, input_bytes, hashlib.sha256).digest()[:12]
+    result = nonce + AESGCM(_token_key).encrypt(nonce, input_bytes, None)
     return base64.urlsafe_b64encode(result).decode().rstrip('=')
 
 
 def decrypt(input_string: str):
-    padding_needed = 4 - (len(input_string) % 4)
-    if padding_needed:
-        input_string += '=' * padding_needed
-    input_bytes = base64.urlsafe_b64decode(input_string)
-    result = xor(input_bytes)
-    return result.decode()
+    try:
+        input_bytes = base64.urlsafe_b64decode(input_string + '=' * (-len(input_string) % 4))
+        if len(input_bytes) < 12 + 16:
+            raise ValueError("token too short")
+        result = AESGCM(_token_key).decrypt(input_bytes[:12], input_bytes[12:], None)
+        return result.decode()
+    except (ValueError, InvalidTag, binascii.Error, UnicodeDecodeError) as e:
+        raise InvalidToken("Invalid proxy token") from e
 
 
-def xor(input_bytes):
-    return bytes([input_bytes[i] ^ key_bytes[i % len(key_bytes)] for i in range(len(input_bytes))])
+def decrypt_url(input_string: str) -> str:
+    """Decrypt a proxy token and allow only http(s) URLs."""
+    url = decrypt(input_string)
+    if urlparse(url).scheme.lower() not in ("http", "https"):
+        raise InvalidToken("Proxy token is not an http(s) URL")
+    return url
 
 
 def urlsafe_base64(input_string: str) -> str:

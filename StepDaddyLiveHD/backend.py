@@ -21,7 +21,7 @@ from StepDaddyLiveHD.events import (
 )
 from StepDaddyLiveHD.step_daddy import Channel, StepDaddy, UpstreamBlocked
 
-from .utils import urlsafe_base64_decode
+from .utils import InvalidToken, urlsafe_base64_decode
 
 logger = logging.getLogger(__name__)
 
@@ -67,6 +67,10 @@ def _blocked_response(e: UpstreamBlocked, **extra):
                         headers={"Retry-After": str(max(1, int(e.retry_after)))})
 
 
+def _invalid_token_response():
+    return JSONResponse(content={"error": "Invalid request"}, status_code=status.HTTP_400_BAD_REQUEST)
+
+
 @fastapi_app.get("/key/{url}/{host}")
 async def key(url: str, host: str):
     try:
@@ -75,6 +79,9 @@ async def key(url: str, host: str):
             media_type="application/octet-stream",
             headers={"Content-Disposition": "attachment; filename=key"}
         )
+    except InvalidToken as e:
+        logger.info("Key request refused: %s", e)
+        return _invalid_token_response()
     except UpstreamBlocked as e:
         return _blocked_response(e)
     except Exception as e:
@@ -94,6 +101,8 @@ MAGIC_PIX = b"TIKTIKPX"
 
 TS_SYNC = 0x47          # MPEG-TS sync byte
 TS_PACKET_SIZE = 0xBC  # 188 bytes
+
+MAX_SEGMENT_BYTES = 32 * 1024 * 1024  # larger upstream segments are refused
 
 
 # --------------------------------------------------------------------------
@@ -376,21 +385,22 @@ def unwrap_now(data: bytes) -> bytes:
 @fastapi_app.get("/content/{path}/{host}.ts")
 async def content(path: str, host: str):
     try:
+        host = step_daddy.content_url(host)
+        url = step_daddy.content_url(path)
+    except InvalidToken as e:
+        logger.info("Content request refused: %s", e)
+        return _invalid_token_response()
+    try:
         # No DLHD back-off check here: segments come from a third-party CDN, not
         # DLHD's edge, so its errors say nothing about a DLHD block.
-        host = step_daddy.content_url(host)
         headers = step_daddy._headers(referer=host)
         async with step_daddy._session.stream(
-                "GET", step_daddy.content_url(path), headers=headers) as response:
+                "GET", url, headers=headers) as response:
             if response.status_code != 200:
-                return JSONResponse(
-                    content={
-                        "error": f"Upstream status code: {response.status_code}",
-                        "url": f"{response.url}",
-                        "details": f"{response.text[:200]}"
-                    },
-                    status_code=response.status_code
-                )
+                logger.warning("Segment upstream returned %s from %s",
+                               response.status_code, urlparse(url).hostname)
+                return JSONResponse(content={"error": "Upstream segment request failed"},
+                                    status_code=status.HTTP_502_BAD_GATEWAY)
 
             # ----------------------------------------------------------
             # Encoded media segment
@@ -405,6 +415,11 @@ async def content(path: str, host: str):
                 chunk_size= 16384 * 1024
             ):
                 encoded.extend(chunk)
+                if len(encoded) > MAX_SEGMENT_BYTES:
+                    logger.warning("Segment from %s exceeds %s bytes",
+                                   urlparse(url).hostname, MAX_SEGMENT_BYTES)
+                    return JSONResponse(content={"error": "Upstream segment too large"},
+                                        status_code=status.HTTP_502_BAD_GATEWAY)
 
             try:
                 ts = unwrap_now(bytes(encoded))
