@@ -1,8 +1,9 @@
 version: 2
 
 updates:
-  # pip is deliberately excluded: this fork tracks upstream's pinned
-  # requirements.txt, so dependency bumps here would conflict with upstream syncs.
+  # pip and docker are deliberately excluded: this fork tracks upstream's pinned
+  # requirements.txt, Dockerfile and docker-compose.yml, so bumps here would
+  # conflict with upstream syncs.
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
