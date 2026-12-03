@@ -73,7 +73,8 @@ def test_segment_cdn_429_does_not_block_dlhd(client, monkeypatch):
         "stream",
         lambda method, url, headers=None: FakeSegment(429, {"retry-after": "120"}),
     )
-    assert client.get(content_path()).status_code == 429
+    # Upstream errors come back as a generic 502.
+    assert client.get(content_path()).status_code == 502
     assert backend.step_daddy._blocked_until == 0.0
 
 
@@ -87,17 +88,18 @@ def test_segments_still_proxied_during_dlhd_block(client, monkeypatch):
         return FakeSegment(404)
 
     monkeypatch.setattr(backend.step_daddy._session, "stream", stream)
-    assert client.get(content_path()).status_code == 404 and requested
+    assert client.get(content_path()).status_code == 502 and requested
 
 
-def test_content_403_without_retry_after_passes_through(client, monkeypatch):
+def test_content_403_without_retry_after_is_not_a_block(client, monkeypatch):
     monkeypatch.setattr(backend.step_daddy, "_blocked_until", 0.0)
     monkeypatch.setattr(
         backend.step_daddy._session,
         "stream",
         lambda method, url, headers=None: FakeSegment(403),
     )
-    assert client.get(content_path()).status_code == 403
+    assert client.get(content_path()).status_code == 502
+    assert backend.step_daddy._blocked_until == 0.0
 
 
 def test_key_route_maps_block_to_503(client, monkeypatch):

@@ -14,7 +14,7 @@ from pydantic import BaseModel
 from rxconfig import config
 
 from .events import Event, channel_tvg_id, legacy_schedule, parse_schedule
-from .utils import custom_aes_decrypt, decrypt, encrypt, urlsafe_base64
+from .utils import custom_aes_decrypt, decrypt, decrypt_url, encrypt, urlsafe_base64
 
 logging.basicConfig(
     level=logging.INFO,
@@ -346,7 +346,7 @@ class StepDaddy:
         return m3u8_data
 
     async def key(self, url: str, host: str):
-        url = decrypt(url)
+        url = decrypt_url(url)
         host = decrypt(host)
         logger.info(f"Content_Key_Url: {url}")
         key_headers = self._headers(referer=f"{host}")
@@ -516,7 +516,7 @@ class StepDaddy:
 
     @staticmethod
     def content_url(path: str):
-        return decrypt(path)
+        return decrypt_url(path)
 
     def playlist(self):
         data = "#EXTM3U\n"
