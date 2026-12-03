@@ -7,6 +7,7 @@ import ipaddress
 import os
 import socket
 import struct
+import time
 from urllib.parse import urlparse
 
 from cryptography.exceptions import InvalidTag
@@ -114,16 +115,29 @@ async def _getaddrinfo(host: str, port: int):
     return await asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_STREAM)
 
 
+# Hosts that passed ensure_public_url, (host, port) -> time.monotonic() expiry.
+# A player fetches a segment every few seconds from the same CDN host, and a
+# lookup costs 7-100 ms in Docker. Only passes are kept; refusals and lookup
+# failures are checked again every time.
+PUBLIC_HOST_TTL = 60
+_PUBLIC_HOSTS_MAX = 256
+_public_hosts: dict[tuple[str, int], float] = {}
+
+
 async def ensure_public_url(url: str) -> None:
     """Refuse a URL whose host resolves to a non-public address.
 
     This catches names the syntax checks in decrypt_url() can't, such as a
     Docker ``container.network`` name or a LAN name like ``nas.lan``. curl
     resolves the name again when it connects (also with a socks5:// proxy),
-    so a host that changes its DNS answer in between isn't caught.
+    so a host that changes its DNS answer in between isn't caught; a host
+    that passed is trusted for PUBLIC_HOST_TTL seconds.
     """
     parsed = urlparse(url)
     port = parsed.port or (443 if parsed.scheme.lower() == "https" else 80)
+    key = (parsed.hostname, port)
+    if _public_hosts.get(key, 0.0) > time.monotonic():
+        return
     try:
         infos = await _getaddrinfo(parsed.hostname, port)
     except (OSError, UnicodeError) as e:  # UnicodeError: IDNA rejects the name
@@ -131,6 +145,10 @@ async def ensure_public_url(url: str) -> None:
     for *_, sockaddr in infos:
         if not _is_public_ip(ipaddress.ip_address(sockaddr[0])):
             raise InvalidToken("Proxy token host resolves to a non-public address")
+    _public_hosts.pop(key, None)
+    _public_hosts[key] = time.monotonic() + PUBLIC_HOST_TTL
+    while len(_public_hosts) > _PUBLIC_HOSTS_MAX:
+        _public_hosts.pop(next(iter(_public_hosts)))  # oldest pass first
 
 
 def urlsafe_base64(input_string: str) -> str:

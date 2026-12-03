@@ -47,7 +47,7 @@ sidecar (`CDP_HOST`), so tests are the normal way to verify changes.
   regularly. Keep edits there small and local, and don't reformat or reorder
   them: every unrelated line becomes a merge conflict. `ruff.toml`'s
   `[format] exclude` lists them.
-- **Fork-owned files**: `events.py`, `tests/`, `.github/`, `ruff.toml`,
+- **Fork-owned files**: `events.py`, `segment_stats.py`, `tests/`, `.github/`, `ruff.toml`,
   `AGENTS.md`. Change these freely.
 - `.github/workflows/upstream-sync.yml` opens an `upstream-sync` PR whenever
   upstream moves. Its CI runs on master merged with upstream's tip and reports

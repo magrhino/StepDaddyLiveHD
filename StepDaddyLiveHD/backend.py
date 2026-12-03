@@ -5,6 +5,7 @@ import logging
 import os
 import random
 import tempfile
+import time
 import zlib
 from datetime import UTC, datetime
 from urllib.parse import urlparse
@@ -21,6 +22,7 @@ from StepDaddyLiveHD.events import (
     slots_needed,
     slots_playlist,
 )
+from StepDaddyLiveHD.segment_stats import SegmentStats
 from StepDaddyLiveHD.step_daddy import Channel, StepDaddy, UpstreamBlocked
 
 from .utils import InvalidToken, ensure_public_url, urlsafe_base64_decode
@@ -29,6 +31,7 @@ logger = logging.getLogger(__name__)
 
 fastapi_app = FastAPI()
 step_daddy = StepDaddy()
+segment_stats = SegmentStats()
 event_settings = EventSettings.from_env()
 slot_planner = SlotPlanner(event_settings)
 # Room for every event slot plus some direct /stream viewers, so a full set of
@@ -418,6 +421,7 @@ async def content(path: str, host: str):
     try:
         # No DLHD back-off check here: segments come from a third-party CDN, not
         # DLHD's edge, so its errors say nothing about a DLHD block.
+        started = time.monotonic()
         async with step_daddy.stream_segment(url, referer=host) as response:
             if response.status_code != 200:
                 logger.warning("Segment upstream returned %s from %s",
@@ -445,6 +449,7 @@ async def content(path: str, host: str):
                                         status_code=status.HTTP_502_BAD_GATEWAY)
 
             try:
+                fetched = time.monotonic()
                 ts = await asyncio.to_thread(unwrap_now, encoded)
 
             except Exception as exc:
@@ -455,6 +460,8 @@ async def content(path: str, host: str):
                     },
                     status_code=502,
                 )
+
+            segment_stats.record(encoded, fetched - started, time.monotonic() - fetched, len(ts))
 
             # ----------------------------------------------------------
             # Send MPEG-TS downstream

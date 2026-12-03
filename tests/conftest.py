@@ -37,3 +37,5 @@ def fake_dns(monkeypatch):
         return [(family, socket.SOCK_STREAM, 6, "", (address, port))]
 
     monkeypatch.setattr(utils, "_getaddrinfo", getaddrinfo)
+    # Each test starts with no cached DNS passes.
+    monkeypatch.setattr(utils, "_public_hosts", {})
