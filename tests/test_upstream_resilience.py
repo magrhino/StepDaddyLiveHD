@@ -75,20 +75,42 @@ def load(sd, loader):
 # --- #13: a failed reload keeps the channel list -----------------------------
 
 
-@pytest.mark.parametrize("bad", [no_cards, unreachable, rate_limited])
-def test_failed_reload_keeps_previous_channels(bad):
+@pytest.mark.parametrize(
+    "bad,raises",
+    [(no_cards, None), (unreachable, ConnectionError), (rate_limited, UpstreamBlocked)],
+)
+def test_failed_reload_keeps_previous_channels(bad, raises):
     sd = make()
     load(sd, "load_channels")
     before, playlist = list(sd.channels), sd.playlist()
     assert len(before) == 2
 
     sd._session = RecordingSession(bad)
-    with contextlib.suppress(ConnectionError, UpstreamBlocked):
+    with pytest.raises(raises) if raises else contextlib.nullcontext():
         load(sd, "load_channels")
 
     assert sd.channels == before
     assert sd.playlist() == playlist
     assert sd._channels_loaded
+
+
+@pytest.mark.parametrize("bad", [no_cards, unreachable, rate_limited])
+def test_failed_first_load_leaves_channels_unloaded(bad):
+    sd = make(bad)
+    with contextlib.suppress(ConnectionError, UpstreamBlocked):
+        load(sd, "load_channels")
+    assert sd.channels == []
+    assert not sd._channels_loaded
+
+
+def test_blocked_reload_logs_the_block_once(caplog):
+    sd = make()
+    load(sd, "load_channels")
+    sd._session = RecordingSession(rate_limited)
+    with caplog.at_level("WARNING"), pytest.raises(UpstreamBlocked):
+        load(sd, "load_channels")
+    assert len(caplog.records) == 1
+    assert "Retry-After 120" in caplog.text
 
 
 def test_failed_reload_is_logged(caplog):

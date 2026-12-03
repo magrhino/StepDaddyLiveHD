@@ -190,6 +190,8 @@ class StepDaddy:
                 # Only a page with channel cards replaces the list; a failed or blocked reload keeps the last one.
                 self.channels = sorted(channels, key=lambda channel: (
                     channel.name.startswith("18"), channel.name))
+        except UpstreamBlocked:
+            raise  # _note_block and the refresh loop already log the block
         except Exception as e:
             logger.warning("Channel list load failed (%s); keeping the previous %d channels", e, len(self.channels))
             raise
