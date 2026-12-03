@@ -6,6 +6,7 @@ import gzip
 import random
 import struct
 import sys
+import tracemalloc
 import types
 import zlib
 
@@ -311,7 +312,7 @@ def test_gzip_bomb_after_marker_fails():
 
 
 def test_png_idat_bomb_fails():
-    width = 8192
+    width = backend.MAX_PNG_DIMENSION
     height = backend.MAX_DECODED_BYTES // (1 + width * 3) + 1
     ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
     idat = zlib.compress(b"\0" * (height * (1 + width * 3)))
@@ -323,6 +324,81 @@ def test_png_idat_bomb_fails():
     )
     with pytest.raises(ValueError, match="size limit"):
         backend.unwrap_segment(data)
+
+
+# --------------------------------------------------------------------------
+# IHDR validation
+# --------------------------------------------------------------------------
+
+
+def png_with_ihdr(ihdr, idat=b""):
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + png_chunk(b"IHDR", ihdr)
+        + png_chunk(b"IDAT", zlib.compress(idat))
+        + png_chunk(b"IEND", b"")
+    )
+
+
+def test_png_rgb_decodes_valid_png():
+    rgb = junk(16 * 6 * 3, seed=2)
+    assert backend.png_rgb(png(16, 6, rgb)) == rgb
+
+
+def test_png_rgb_decodes_at_dimension_limit():
+    rgb = junk(backend.MAX_PNG_DIMENSION * 3, seed=3)
+    assert backend.png_rgb(png(backend.MAX_PNG_DIMENSION, 1, rgb)) == rgb
+
+
+@pytest.mark.parametrize(
+    "width, height",
+    [
+        (backend.MAX_PNG_DIMENSION + 1, 1),
+        (1, backend.MAX_PNG_DIMENSION + 1),
+        (0xFFFFFFFF, 0xFFFFFFFF),
+    ],
+)
+def test_png_rgb_rejects_huge_dimensions(width, height):
+    data = png_with_ihdr(struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+    assert backend.png_rgb(data) is None
+    with pytest.raises(ValueError, match="not found"):
+        backend.unwrap_segment(data)
+
+
+def test_png_rgb_does_not_allocate_beyond_inflated_data():
+    side = backend.MAX_PNG_DIMENSION
+    data = png_with_ihdr(
+        struct.pack(">IIBBBBB", side, side, 8, 2, 0, 0, 0), b"\0" * 100
+    )
+    tracemalloc.start()
+    try:
+        assert backend.png_rgb(data) is None
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert peak < 1024 * 1024  # the RGB buffer would be 48 MiB
+
+
+@pytest.mark.parametrize("length", [0, 8, 12])
+def test_png_rgb_rejects_short_ihdr(length):
+    ihdr = struct.pack(">IIBBBBB", 8, 8, 8, 2, 0, 0, 0)[:length]
+    data = png_with_ihdr(ihdr, b"\0" * (8 * 25))
+    assert backend.png_rgb(data) is None
+    with pytest.raises(ValueError, match="not found"):
+        backend.unwrap_segment(data)
+
+
+def test_content_short_ihdr_returns_502(monkeypatch):
+    body = png_with_ihdr(b"\0" * 8)
+    monkeypatch.setattr(
+        backend.step_daddy._session,
+        "stream",
+        lambda method, url, headers=None: FakeSegment(body),
+    )
+    path = f"/content/{encrypt('https://cdn.test/s.png')}/{encrypt('https://src.test/1')}.ts"
+    r = TestClient(backend.fastapi_app).get(path)
+    assert r.status_code == 502
+    assert r.json() == {"error": "Unable to decode media segment"}
 
 
 # --------------------------------------------------------------------------
