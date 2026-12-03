@@ -1,0 +1,117 @@
+name: Bug Report
+description: Something isn't working as expected
+labels: ["bug"]
+body:
+  - type: checkboxes
+    id: existing
+    attributes:
+      label: Pre-flight
+      options:
+        - label: I searched existing issues and this isn't a duplicate
+          required: true
+        - label: I'm running the latest image or `master` commit, and my `.env` and `docker-compose.yml` match the current README
+          required: true
+
+  - type: textarea
+    id: current
+    attributes:
+      label: Current behavior
+      description: What happens now?
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What should happen instead?
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Minimal steps to trigger the bug.
+      placeholder: |
+        1. Start the stack with ...
+        2. Open `/playlist.m3u8` in ... and play channel ...
+        3. See ...
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Affected area
+      multiple: true
+      options:
+        - Web UI (channel list, search, player)
+        - Playlist (`/playlist.m3u8`)
+        - Stream playback (`/stream`, `/key`, `/content`)
+        - EPG and events (`/epg.xml`, `/events.m3u8`, `/event/<n>.m3u8`)
+        - Channel logos (`/logo`)
+        - cloakbrowser sidecar or Turnstile tickets
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: |
+        Paste the relevant output from `docker logs` for the app and the cloakbrowser container, or the failing command.
+        Redact secrets such as SOCKS5 credentials, stream tokens, private URLs, IP addresses, and host-specific paths.
+      render: text
+    validations:
+      required: true
+
+  - type: dropdown
+    id: deploy
+    attributes:
+      label: Deployment method
+      options:
+        - Docker Compose image
+        - Docker Compose local build
+        - Local run (`reflex run`)
+        - Other
+    validations:
+      required: true
+
+  - type: dropdown
+    id: architecture
+    attributes:
+      label: Host or container architecture
+      options:
+        - linux/amd64
+        - linux/arm64
+        - Other or not sure
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: StepDaddyLiveHD version
+      placeholder: "ghcr.io image tag or digest, or git commit"
+    validations:
+      required: true
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment details
+      description: OS, Docker and Docker Compose versions, cloakbrowser image version, IPTV client or browser, VPN or proxy in front of the app, and anything else relevant.
+      placeholder: "Debian 12, Docker 27.x, Docker Compose v2.x, cloakbrowser 0.5.11, Jellyfin 10.10 / TiviMate"
+    validations:
+      required: false
+
+  - type: textarea
+    id: config
+    attributes:
+      label: Relevant configuration
+      description: Paste the relevant redacted `.env` values (`REFLEX_API_URL`, `PROXY_CONTENT`, `HIDE_NSFW`, `SOCKS5`, `EVENT_*`, ...) or compose service.
+      render: text
+    validations:
+      required: false
