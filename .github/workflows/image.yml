@@ -13,8 +13,10 @@ permissions:
   contents: read
 
 # PR builds are superseded by newer commits on the same PR. Master builds run
-# one at a time and are never cancelled mid-run, so an older build can never
-# overwrite `latest` after a newer one.
+# one at a time and are never cancelled mid-run, so concurrent pushes can't
+# race on `latest`. GitHub keeps only the newest queued run per group, so a
+# push that lands while another is queued may get no `sha-` tag. Re-running
+# an old master run re-points `latest` at that older commit.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -68,4 +70,6 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
-          cache-to: type=gha,mode=max
+          # Only publishing builds write the cache, so PR builds can't evict
+          # master's entries; PRs still read master's cache.
+          cache-to: ${{ env.PUSH == 'true' && 'type=gha,mode=max' || '' }}
