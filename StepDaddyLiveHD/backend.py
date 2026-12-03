@@ -202,6 +202,10 @@ def png_iend_ts(data: bytes) -> bytes | None:
 # PNG decoding (pixel steganography path)
 # --------------------------------------------------------------------------
 
+# Larger IHDR dimensions are refused before any buffer is sized from them.
+MAX_PNG_DIMENSION = 4096
+
+
 def png_rgb(data: bytes) -> bytes | None:
     if len(data) < 8 or data[0] != 0x89 or data[1] != 0x50:
         return None
@@ -217,6 +221,8 @@ def png_rgb(data: bytes) -> bytes | None:
             return None
         chunk_type = data[pos + 4:pos + 8]
         if chunk_type == b"IHDR":
+            if chunk_len != 13:  # fixed IHDR size; shorter would IndexError
+                return None
             chunk = data[pos + 8:pos + 8 + chunk_len]
             width = int.from_bytes(chunk[0:4], "big")
             height = int.from_bytes(chunk[4:8], "big")
@@ -232,11 +238,15 @@ def png_rgb(data: bytes) -> bytes | None:
     if not width or not height or bit_depth != 8 or interlace \
             or (colour_type != 2 and colour_type != 6):
         return None
+    if width > MAX_PNG_DIMENSION or height > MAX_PNG_DIMENSION:
+        return None
 
     raw = inflate_zlib(idat)
 
     bpp = 4 if colour_type == 6 else 3
     stride = width * bpp
+    if len(raw) < height * (1 + stride):
+        return None
     out = bytearray(width * height * 3)
 
     prev = bytes(stride)      # previously reconstructed scanline
@@ -349,8 +359,9 @@ def unwrap_segment(data: bytes) -> bytes:
         try:
             hit = unwrap_pixels(data)
         except zlib.error:
-            # We catch every failure of the pixel path and report the
-            # generic "TS payload not found".
+            # png_rgb returns None for a malformed PNG, and a corrupt
+            # stream is reported as the generic "TS payload not found".
+            # Only the decompression size limit (ValueError) propagates.
             hit = None
         if hit:
             return hit
