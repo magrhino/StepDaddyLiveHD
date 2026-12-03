@@ -114,6 +114,58 @@ def test_non_http_scheme_is_refused(url):
         decrypt_url(token)
 
 
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://127.0.0.1:2019/config/",  # Caddy admin API
+        "http://localhost:6379/",
+        "http://cloakbrowser:9222/json/version",  # single-label container name
+        "http://redis/",
+        "http://printer.local/",
+        "http://metadata.google.internal/",
+        "http://app.localhost/",
+        "http://10.0.0.5/key",
+        "http://172.18.0.2:9222/",
+        "http://192.168.1.10/",
+        "http://169.254.169.254/latest/meta-data/",
+        "http://100.64.0.1/",  # carrier-grade NAT
+        "http://0.0.0.0/",
+        "http://[::1]/",
+        "http://[fe80::1]/",
+        "http://[fd00::1]/",
+        "http://[::ffff:127.0.0.1]/",
+        "http://2130706433/",  # 127.0.0.1 as one decimal number
+        "http://0x7f.0.0.1/",  # hex label
+        "http://0x7f.1/",  # shorthand
+        "http://127.1/",
+        "http://LOCALHOST./",
+        "http://user@cdn.test/seg",  # userinfo: parsers disagree on the host
+        "http://cdn.test\\@127.0.0.1/",
+        "http://cdn.test /seg",
+        "http://cdn.test/\nseg",
+    ],
+)
+def test_internal_url_is_refused(url):
+    token = encrypt(url)
+    with pytest.raises(InvalidToken):
+        decrypt_url(token)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        SEGMENT,
+        KEY,
+        "https://cdn.example.com:8443/hls/seg-1.ts?token=abc",
+        "http://8.8.8.8/key",
+        "https://[2606:4700:4700::1111]/seg",
+        "https://CDN.Example.COM./seg",
+    ],
+)
+def test_public_url_is_allowed(url):
+    assert decrypt_url(encrypt(url)) == url
+
+
 # --------------------------------------------------------------------------
 # Routes: a bad token is refused before any outbound request.
 # --------------------------------------------------------------------------
@@ -141,10 +193,13 @@ def bad_tokens():
         "tampered": flip(good, 20),
         "forged": xor_forge(good, SOURCE, FORGE_TARGET),
         "file_scheme": encrypt("file:///etc/passwd"),
+        "internal": encrypt("http://cloakbrowser:9222/json/version"),
     }
 
 
-@pytest.mark.parametrize("kind", ["garbage", "tampered", "forged", "file_scheme"])
+@pytest.mark.parametrize(
+    "kind", ["garbage", "tampered", "forged", "file_scheme", "internal"]
+)
 def test_key_route_refuses_bad_url_token(client, kind):
     r = client.get(f"/key/{bad_tokens()[kind]}/{encrypt(SOURCE)}")
     assert r.status_code == 400
@@ -157,7 +212,9 @@ def test_key_route_refuses_bad_host_token(client, kind):
     assert r.status_code == 400
 
 
-@pytest.mark.parametrize("kind", ["garbage", "tampered", "forged", "file_scheme"])
+@pytest.mark.parametrize(
+    "kind", ["garbage", "tampered", "forged", "file_scheme", "internal"]
+)
 def test_content_route_refuses_bad_path_token(client, kind):
     r = client.get(f"/content/{bad_tokens()[kind]}/{encrypt(SOURCE)}.ts")
     assert r.status_code == 400

@@ -2,7 +2,9 @@ import base64
 import binascii
 import hashlib
 import hmac
+import ipaddress
 import os
+import socket
 import struct
 from urllib.parse import urlparse
 
@@ -40,15 +42,58 @@ def decrypt(input_string: str):
         raise InvalidToken("Invalid proxy token") from e
 
 
-def decrypt_url(input_string: str) -> str:
-    """Decrypt a proxy token and allow only http(s) URLs."""
-    url = decrypt(input_string)
+# Names that only resolve inside a local network or this host.
+_LOCAL_SUFFIXES = (".localhost", ".local", ".localdomain", ".internal", ".home.arpa")
+
+
+def _is_public_host(hostname: str | None) -> bool:
+    """False for hosts that point into this container or the local network.
+
+    The upstream playlist names the key and segment URLs, so a malicious or
+    compromised upstream could aim them at internal services (cloakbrowser's
+    CDP port, Caddy's admin API). This rejects IP literals that aren't
+    globally routable, in any form curl accepts (``0x7f.1`` is 127.0.0.1),
+    and single-label or local-only names such as ``cloakbrowser`` or
+    ``localhost``. A public DNS name that resolves to a private address is
+    not caught here.
+    """
+    if not hostname:
+        return False
+    host = hostname.lower().rstrip(".")
     try:
-        scheme = urlparse(url).scheme.lower()
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        try:  # inet_aton takes the shorthand and hex/octal forms curl does
+            ip = ipaddress.IPv4Address(socket.inet_aton(host))
+        except OSError:
+            ip = None
+    if ip is not None:
+        if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
+            ip = ip.ipv4_mapped
+        return ip.is_global
+    if "." not in host or host == "localhost":
+        return False
+    return not host.endswith(_LOCAL_SUFFIXES)
+
+
+def decrypt_url(input_string: str) -> str:
+    """Decrypt a proxy token and allow only http(s) URLs on public hosts."""
+    url = decrypt(input_string)
+    # Backslashes, whitespace and control characters are parsed differently by
+    # urlparse and curl, so the host checked here might not be the one fetched.
+    if any(c == "\\" or ord(c) <= 0x20 or ord(c) == 0x7F for c in url):
+        raise InvalidToken("Proxy token URL has characters that are not allowed")
+    try:
+        parsed = urlparse(url)
+        scheme = parsed.scheme.lower()
+        hostname = parsed.hostname
+        has_userinfo = "@" in parsed.netloc
     except ValueError as e:
         raise InvalidToken("Proxy token is not a valid URL") from e
     if scheme not in ("http", "https"):
         raise InvalidToken("Proxy token is not an http(s) URL")
+    if has_userinfo or not _is_public_host(hostname):
+        raise InvalidToken("Proxy token URL is not on a public host")
     return url
 
 

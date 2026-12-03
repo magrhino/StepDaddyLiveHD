@@ -531,8 +531,11 @@ class StepDaddy:
     def playlist(self):
         data = "#EXTM3U\n"
         for channel in self.channels:
+            # Names come from DLHD's HTML: fold line breaks so a name can't add
+            # lines (a stream URL of its own) to the playlist.
+            name = " ".join(channel.name.split())
             entry = f" tvg-logo=\"{channel.logo}\",{
-                channel.name}" if channel.logo else f",{channel.name}"
+                name}" if channel.logo else f",{name}"
             # tvg-id matches the channel ids in /epg.xml.
             entry = f" tvg-id=\"{channel_tvg_id(channel.id)}\"{entry}"
             data += f"#EXTINF:-1{entry}\n{config.api_url}/stream/{channel.id}.m3u8\n"
