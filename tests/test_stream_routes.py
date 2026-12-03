@@ -27,6 +27,8 @@ def test_stream_route_maps_block_to_503(client, monkeypatch):
         raise UpstreamBlocked(120.5)
 
     monkeypatch.setattr(backend.step_daddy, "stream", blocked_stream)
+    # Get past HIDE_NSFW's "channel list not loaded yet" 503.
+    monkeypatch.setattr(backend.step_daddy, "_channels_loaded", True)
     r = client.get("/stream/10.m3u8")
     assert r.status_code == 503 and r.headers["retry-after"] == "120"
 
