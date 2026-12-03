@@ -91,6 +91,18 @@ def test_segments_still_proxied_during_dlhd_block(client, monkeypatch):
     assert client.get(content_path()).status_code == 502 and requested
 
 
+def test_segment_request_uses_source_origin_as_referer(client, monkeypatch):
+    seen = []
+
+    def stream(method, url, headers=None):
+        seen.append((method, url, headers["referer"]))
+        return FakeSegment(404)
+
+    monkeypatch.setattr(backend.step_daddy._session, "stream", stream)
+    assert client.get(content_path()).status_code == 502
+    assert seen == [("GET", "https://cdn.test/s.png", "https://src.test/")]
+
+
 def test_content_403_without_retry_after_is_not_a_block(client, monkeypatch):
     monkeypatch.setattr(backend.step_daddy, "_blocked_until", 0.0)
     monkeypatch.setattr(

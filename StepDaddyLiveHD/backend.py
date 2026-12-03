@@ -33,7 +33,7 @@ event_settings = EventSettings.from_env()
 slot_planner = SlotPlanner(event_settings)
 # Room for every event slot plus some direct /stream viewers, so a full set of
 # slots doesn't thrash the token cache.
-step_daddy._cache_size = max(step_daddy._cache_size, event_settings.slots + 8)
+step_daddy.cache_size = max(step_daddy.cache_size, event_settings.slots + 8)
 
 CHANNEL_RETRY_SECONDS = 60  # wait before retrying a failed channel list load
 
@@ -417,9 +417,7 @@ async def content(path: str, host: str):
     try:
         # No DLHD back-off check here: segments come from a third-party CDN, not
         # DLHD's edge, so its errors say nothing about a DLHD block.
-        headers = step_daddy._headers(referer=host)
-        async with step_daddy._session.stream(
-                "GET", url, headers=headers) as response:
+        async with step_daddy.stream_segment(url, referer=host) as response:
             if response.status_code != 200:
                 logger.warning("Segment upstream returned %s from %s",
                                response.status_code, urlparse(url).hostname)
@@ -681,8 +679,7 @@ async def _serve_slot(slot: int, ev):
 # URL. Each is cached under a name derived from its URL, never from the request.
 _LOGO_FILES = {
     url: hashlib.sha256(url.encode()).hexdigest()[:32] + os.path.splitext(urlparse(url).path)[1]
-    for url in (meta.get("logo") for meta in step_daddy._meta.values())
-    if url
+    for url in step_daddy.logo_urls()
 }
 
 
@@ -714,7 +711,7 @@ async def logo(logo: str):
     if os.path.exists(f"./logo-cache/{file}"):
         return FileResponse(f"./logo-cache/{file}")
     try:
-        response = await step_daddy._session.get(url, headers=step_daddy._headers())
+        response = await step_daddy.fetch_logo(url)
         content_type = response.headers.get("content-type", "").lower()
         if response.status_code == 200 and content_type.startswith("image/"):
             await asyncio.to_thread(_write_logo, f"./logo-cache/{file}", response.content)
