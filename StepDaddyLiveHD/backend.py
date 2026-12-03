@@ -454,7 +454,9 @@ async def update_channels():
             delay = CHANNEL_RETRY_SECONDS if step_daddy.nsfw_ids_unknown() else random.randint(1700, 2000)
             await asyncio.sleep(delay)
         except asyncio.CancelledError:
-            continue
+            # Reflex cancels lifespan tasks on shutdown; swallowing it kept this
+            # loop running until the container was killed.
+            raise
         except Exception:
             logger.exception("Channel list load failed; retrying in %ss", CHANNEL_RETRY_SECONDS)
             await asyncio.sleep(CHANNEL_RETRY_SECONDS)
