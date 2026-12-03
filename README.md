@@ -85,6 +85,19 @@ To locally build the container image for developement:
    reflex run --env prod
    ```
 
+### Development
+
+Lint and formatting use [Ruff](https://docs.astral.sh/ruff/) 0.17.6, configured in `ruff.toml`. CI runs the same checks on every pull request.
+
+```bash
+pip install ruff==0.17.6 pytest httpx
+ruff check .
+ruff format --check .
+python -m pytest -q tests
+```
+
+`ruff check --fix .` and `ruff format .` apply fixes. The formatter skips upstream-owned files; `ruff.toml` lists them.
+
 ---
 
 ## ⚙️ Configuration
