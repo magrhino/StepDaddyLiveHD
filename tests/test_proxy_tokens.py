@@ -21,7 +21,7 @@ except ImportError:
 
 from fastapi.testclient import TestClient
 
-from StepDaddyLiveHD import backend
+from StepDaddyLiveHD import backend, utils
 from StepDaddyLiveHD.utils import (
     InvalidToken,
     decrypt,
@@ -317,3 +317,63 @@ def test_content_oversized_segment_is_502(client, monkeypatch):
     r = client.get(f"/content/{encrypt(SEGMENT)}/{encrypt(SOURCE)}.ts")
     assert r.status_code == 502
     assert r.json() == {"error": "Upstream segment too large"}
+
+
+# --------------------------------------------------------------------------
+# ensure_public_url keeps a host's pass for PUBLIC_HOST_TTL seconds.
+# --------------------------------------------------------------------------
+
+
+class FakeClock:
+    def __init__(self):
+        self.now = 1000.0
+
+    def monotonic(self):
+        return self.now
+
+
+def counting_dns(monkeypatch):
+    """Wrap the fake resolver; returns the list of hosts it was asked for."""
+    asked = []
+    resolve = utils._getaddrinfo
+
+    async def getaddrinfo(host, port):
+        asked.append(host)
+        return await resolve(host, port)
+
+    monkeypatch.setattr(utils, "_getaddrinfo", getaddrinfo)
+    clock = FakeClock()
+    monkeypatch.setattr(utils, "time", clock)
+    return asked, clock
+
+
+def test_public_host_pass_is_reused_within_ttl(monkeypatch):
+    asked, clock = counting_dns(monkeypatch)
+    asyncio.run(ensure_public_url(SEGMENT))
+    clock.now += utils.PUBLIC_HOST_TTL - 1
+    asyncio.run(ensure_public_url("https://cdn.test/seg/0002.png"))
+    assert asked == ["cdn.test"]
+
+
+def test_public_host_is_checked_again_after_ttl(monkeypatch):
+    asked, clock = counting_dns(monkeypatch)
+    asyncio.run(ensure_public_url(SEGMENT))
+    clock.now += utils.PUBLIC_HOST_TTL
+    asyncio.run(ensure_public_url(SEGMENT))
+    assert asked == ["cdn.test", "cdn.test"]
+
+
+def test_refused_host_is_not_cached(monkeypatch):
+    asked, _ = counting_dns(monkeypatch)
+    for _ in range(2):
+        with pytest.raises(InvalidToken):
+            asyncio.run(ensure_public_url("https://nas.lan/seg"))
+    assert asked == ["nas.lan", "nas.lan"]
+
+
+def test_public_host_cache_is_bounded(monkeypatch):
+    counting_dns(monkeypatch)
+    monkeypatch.setattr(utils, "_PUBLIC_HOSTS_MAX", 2)
+    for host in ("a.test", "b.test", "c.test"):
+        asyncio.run(ensure_public_url(f"https://{host}/seg"))
+    assert list(utils._public_hosts) == [("b.test", 443), ("c.test", 443)]
