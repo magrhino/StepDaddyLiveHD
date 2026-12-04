@@ -411,6 +411,7 @@ def unwrap_now(data: bytes) -> bytes:
 # Segment URLs end in .ts so FFmpeg >= 7.1 (allowed_segment_extensions) accepts them.
 @fastapi_app.get("/content/{path}/{host}.ts")
 async def content(path: str, host: str):
+    started = time.monotonic()  # "fetch" time includes the DNS check below
     try:
         host = step_daddy.content_url(host)
         url = step_daddy.content_url(path)
@@ -421,7 +422,6 @@ async def content(path: str, host: str):
     try:
         # No DLHD back-off check here: segments come from a third-party CDN, not
         # DLHD's edge, so its errors say nothing about a DLHD block.
-        started = time.monotonic()
         async with step_daddy.stream_segment(url, referer=host) as response:
             if response.status_code != 200:
                 logger.warning("Segment upstream returned %s from %s",

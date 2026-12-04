@@ -33,6 +33,7 @@ class SegmentStats:
 
     def _reset(self):
         self._started = None  # clock() at the window's first segment
+        self._last = None  # clock() at the window's latest segment
         self._count = 0
         self._bytes = 0
         self._fetch_total = self._fetch_max = 0.0
@@ -44,8 +45,14 @@ class SegmentStats:
     ):
         """Add one served segment; logs and starts a new window when it is due."""
         now = self._clock()
+        if self._last is not None and now - self._last >= self._interval:
+            # Idle for a whole interval: close the window at its last segment,
+            # so one summary never spans a gap between viewing sessions.
+            self._log(self._last - self._started)
+            self._reset()
         if self._started is None:
             self._started = now
+        self._last = now
         self._count += 1
         self._bytes += out_bytes
         self._fetch_total += fetch_s
