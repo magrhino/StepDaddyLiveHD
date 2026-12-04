@@ -1,6 +1,6 @@
 services:
   step-daddy-live-hd:
-    image: ghcr.io/plaza4756/step-daddy-live-hd:latest
+    image: ghcr.io/magrhino/step-daddy-live-hd:latest
     security_opt:
       - no-new-privileges=true
     environment:
