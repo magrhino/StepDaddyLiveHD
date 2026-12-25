@@ -33,6 +33,8 @@ sidecar (`CDP_HOST`), so tests are the normal way to verify changes.
 - `StepDaddyLiveHD/events.py`: schedule parsing, event slots and XMLTV. It is
   pure Python with no reflex/rxconfig imports; keep it that way so it stays
   unit-testable.
+- `StepDaddyLiveHD/gif_segment.py`: decodes segments DLHD hides in GIF pixels.
+  Pure Python, like `events.py`.
 - `StepDaddyLiveHD/segment_stats.py`: the periodic `/content` timing summary
   (fetch and unwrap times, wrapper format). Pure Python, like `events.py`.
 - `StepDaddyLiveHD/StepDaddyLiveHD.py`, `pages/`, `components/`: the Reflex
@@ -53,7 +55,7 @@ sidecar (`CDP_HOST`), so tests are the normal way to verify changes.
   fork notice, Quickstart, Security section and clone URLs, and the `image:`
   line in `docker-compose.yml`. Keep the fork's version when an upstream merge
   conflicts there.
-- **Fork-owned files**: `events.py`, `segment_stats.py`, `tests/`, `.github/`,
+- **Fork-owned files**: `events.py`, `gif_segment.py`, `segment_stats.py`, `tests/`, `.github/`,
   `ruff.toml`, `AGENTS.md`. Change these freely.
 - `.github/workflows/upstream-sync.yml` opens an `upstream-sync` PR whenever
   upstream moves. Its CI runs on master merged with upstream's tip and reports

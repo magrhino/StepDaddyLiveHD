@@ -20,6 +20,8 @@ def container(data: bytes | bytearray) -> str:
         return "webp"
     if data[:8] == b"\x89PNG\r\n\x1a\n":
         return "png"
+    if data[:6] in (b"GIF87a", b"GIF89a"):  # before "ts": "G" is the sync byte
+        return "gif"
     if data[:1] == b"\x47":  # MPEG-TS sync byte: not wrapped
         return "ts"
     return "other"
