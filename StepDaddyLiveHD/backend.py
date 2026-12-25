@@ -22,6 +22,7 @@ from StepDaddyLiveHD.events import (
     slots_needed,
     slots_playlist,
 )
+from StepDaddyLiveHD.gif_segment import gif_payload, is_gif
 from StepDaddyLiveHD.segment_stats import SegmentStats
 from StepDaddyLiveHD.step_daddy import Channel, StepDaddy, UpstreamBlocked
 
@@ -339,12 +340,31 @@ def unwrap_pixels(data: bytes) -> bytes | None:
     return out
 
 
+def unwrap_gif(data: bytes) -> bytes | None:
+    blob = gif_payload(data)
+    if blob is None:
+        return None
+    try:
+        out = gunzip(blob)
+    except zlib.error:
+        return None
+    return out if out[:1] == b"\x47" else None
+
+
 # --------------------------------------------------------------------------
 # Top level segment unwrapping
 # --------------------------------------------------------------------------
 
 def unwrap_segment(data: bytes) -> bytes:
     data = bytes(data)
+
+    # 0. GIF with the TS hidden in the decoded pixels. "G" is also the TS sync
+    #    byte, so this must not fall through to the sync scan below.
+    if is_gif(data):
+        hit = unwrap_gif(data)
+        if hit:
+            return hit
+        raise ValueError("TS payload not found")
 
     # 1. WebP with an EXIF chunk carrying the TS.
     hit = webp_exif_ts(data)
