@@ -107,7 +107,7 @@ class StepDaddy:
         else:
             self._session = AsyncSession(
                 impersonate="chrome146", retry=strategy, allow_redirects="safe")
-        self._base_url = "https://thedaddy.li"
+        self._base_url = "https://dlstreams.pk"
         self.channels = []
         self.events: list[Event] = []
         self._hide_nsfw = getattr(config, "hide_nsfw", True)
